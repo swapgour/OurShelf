@@ -239,7 +239,7 @@ class _ScanReceiptScreenState extends ConsumerState<ScanReceiptScreen> {
     final aiClient = ReceiptAiClient();
     if (aiClient.isConfigured) {
       try {
-        final items = await aiClient.parseItems(rawLines);
+        final items = await aiClient.parseItems(groupId: widget.groupId, rawLines: rawLines);
         if (items.isNotEmpty) {
           return items
               .map(

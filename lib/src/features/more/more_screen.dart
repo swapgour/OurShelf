@@ -13,6 +13,7 @@ import '../documents/document_library_screen.dart';
 import '../expenses/expenses_screen.dart';
 import '../groups/group_sheet.dart';
 import '../reminders/reminders_screen.dart';
+import '../subscription/subscription_status_screen.dart';
 import '../../theme/theme_controller.dart';
 import 'about_screen.dart';
 import 'how_it_works_screen.dart';
@@ -165,11 +166,10 @@ class MoreScreen extends ConsumerWidget {
               _MoreTile(
                 icon: Icons.workspace_premium_outlined,
                 color: ourShelfAccent,
-                title: 'Subscription',
-                subtitle: 'Not set up yet',
-                onTap: () => _comingSoon(
-                  context,
-                  "OurShelf doesn't have paid plans yet — everything is free.",
+                title: 'Subscription & AI',
+                subtitle: 'Unlock Ask AI, receipt scanning & PDF export',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => SubscriptionStatusScreen(groupId: groupId)),
                 ),
               ),
               _MoreTile(
@@ -219,10 +219,6 @@ class MoreScreen extends ConsumerWidget {
       isScrollControlled: true,
       builder: (_) => GroupSheet(group: group),
     );
-  }
-
-  void _comingSoon(BuildContext context, String message) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
   void _showHelp(BuildContext context) {

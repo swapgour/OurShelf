@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
 
+import '../../ai/ai_access_exception.dart';
 import '../../ai/ask_ai_client.dart';
 import '../../app.dart';
 import '../../widgets/motion.dart';
+import '../subscription/ai_access_screen.dart';
 
 class _Message {
   const _Message({required this.role, required this.text, this.isError = false});
@@ -84,6 +86,25 @@ class _AskAiScreenState extends State<AskAiScreen> {
       );
       if (!mounted) return;
       setState(() => _messages.add(_Message(role: 'assistant', text: answer)));
+    } on AiAccessException catch (e) {
+      if (!mounted) return;
+      if (e.byokKeyInvalid) {
+        setState(
+          () => _messages.add(
+            const _Message(
+              role: 'assistant',
+              text: 'Your saved AI key stopped working (it may have been revoked or '
+                  'rate-limited) — check it in Subscription & AI settings.',
+              isError: true,
+            ),
+          ),
+        );
+      } else {
+        setState(() => _messages.removeLast()); // drop the question that triggered this
+        await Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => AiAccessScreen(groupId: widget.groupId)),
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       setState(

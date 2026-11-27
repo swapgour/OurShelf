@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../notifications/push_trigger.dart' show kNotifyWorkerUrl;
+import 'ai_access_exception.dart';
 
 /// One turn of the conversation, sent back to the Worker so follow-up
 /// questions ("and what about last month?") have context.
@@ -47,6 +48,10 @@ class AskAiClient {
           }),
         )
         .timeout(const Duration(seconds: 30));
+    if (res.statusCode == 402) {
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      throw AiAccessException(data['error'] as String? ?? 'ai_access_required');
+    }
     if (res.statusCode != 200) {
       throw Exception('Ask AI failed (${res.statusCode}): ${res.body}');
     }

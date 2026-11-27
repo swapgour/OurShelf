@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../notifications/push_trigger.dart' show kNotifyWorkerUrl;
+import 'ai_access_exception.dart';
 
 /// One item the AI extracted from a scanned receipt/order's raw OCR text.
 class AiParsedItem {
@@ -26,7 +27,10 @@ class ReceiptAiClient {
 
   bool get isConfigured => !kNotifyWorkerUrl.contains('REPLACE-ME');
 
-  Future<List<AiParsedItem>> parseItems(List<String> rawLines) async {
+  Future<List<AiParsedItem>> parseItems({
+    required String groupId,
+    required List<String> rawLines,
+  }) async {
     if (!isConfigured) {
       throw StateError("Ask AI isn't set up yet — the backend URL is unconfigured.");
     }
@@ -34,9 +38,13 @@ class ReceiptAiClient {
         .post(
           Uri.parse(kNotifyWorkerUrl),
           headers: const {'Content-Type': 'application/json'},
-          body: jsonEncode({'type': 'parse_items', 'rawLines': rawLines}),
+          body: jsonEncode({'type': 'parse_items', 'groupId': groupId, 'rawLines': rawLines}),
         )
         .timeout(const Duration(seconds: 25));
+    if (res.statusCode == 402) {
+      final body = jsonDecode(res.body) as Map<String, dynamic>;
+      throw AiAccessException(body['error'] as String? ?? 'ai_access_required');
+    }
     if (res.statusCode != 200) {
       throw Exception('AI parsing failed (${res.statusCode}): ${res.body}');
     }

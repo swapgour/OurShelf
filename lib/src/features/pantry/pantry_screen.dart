@@ -8,6 +8,7 @@ import '../../data/group.dart';
 import '../../data/pantry_item.dart';
 import '../../data/providers.dart';
 import '../../data/shopping_item.dart';
+import '../../subscription/subscription_gate.dart';
 import '../../widgets/motion.dart';
 import 'duplicate_pantry_items_screen.dart';
 import 'pantry_pdf_export.dart';
@@ -182,6 +183,8 @@ class _PantryScreenState extends ConsumerState<PantryScreen> {
       );
       return;
     }
+    if (!await ensureSubscribed(context, ref, widget.groupId)) return;
+    if (!mounted) return;
     final action = await showModalBottomSheet<String>(
       context: context,
       builder: (_) => SafeArea(
