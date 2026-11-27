@@ -9,6 +9,7 @@ import '../../data/pantry_item.dart';
 import '../../data/providers.dart';
 import '../../data/shopping_item.dart';
 import '../../widgets/motion.dart';
+import 'duplicate_pantry_items_screen.dart';
 import 'pantry_pdf_export.dart';
 
 Color _levelColor(StockLevel level) {
@@ -239,6 +240,13 @@ class _PantryScreenState extends ConsumerState<PantryScreen> {
           decoration: BoxDecoration(gradient: royalHeaderGradient),
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.join_full_outlined),
+            tooltip: 'Find duplicate items',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => DuplicatePantryItemsScreen(groupId: widget.groupId)),
+            ),
+          ),
           IconButton(
             icon: _exporting
                 ? const SizedBox(

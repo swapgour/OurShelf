@@ -133,9 +133,19 @@ class _WiggleIconState extends State<WiggleIcon>
   }
 }
 
-/// Counts up from 0 to [value] once, the way a premium dashboard animates
-/// its headline numbers instead of just printing them.
-class CountUpText extends StatelessWidget {
+/// Counts up to [value] — from 0 the first time it appears, or smoothly
+/// from the old value to the new one if [value] changes later — the way a
+/// premium dashboard animates its headline numbers instead of just
+/// printing them.
+///
+/// Deliberately not a [TweenAnimationBuilder]: that widget restarts its
+/// animation whenever it's given a new `Tween` *object*, and `Tween` has no
+/// `==` override, so a fresh `Tween(begin: 0, end: value)` built inline on
+/// every rebuild looks "new" even when [value] hasn't changed — replaying
+/// the count-up on every unrelated parent rebuild (e.g. a sibling widget's
+/// `setState`). Owning the [AnimationController] directly and only
+/// re-animating when [value] actually differs avoids that.
+class CountUpText extends StatefulWidget {
   const CountUpText({
     super.key,
     required this.value,
@@ -152,13 +162,54 @@ class CountUpText extends StatelessWidget {
   final Duration duration;
 
   @override
+  State<CountUpText> createState() => _CountUpTextState();
+}
+
+class _CountUpTextState extends State<CountUpText>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: widget.duration,
+  );
+  late Animation<double> _animation = _makeAnimation(0, widget.value);
+
+  Animation<double> _makeAnimation(double begin, double end) {
+    return Tween<double>(begin: begin, end: end).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.forward();
+  }
+
+  @override
+  void didUpdateWidget(CountUpText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.value != oldWidget.value) {
+      setState(() {
+        _animation = _makeAnimation(oldWidget.value, widget.value);
+      });
+      _controller.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: value),
-      duration: duration,
-      curve: Curves.easeOutCubic,
-      builder: (context, v, _) =>
-          Text('$prefix${v.toStringAsFixed(0)}$suffix', style: style),
+    return AnimatedBuilder(
+      animation: _animation,
+      builder: (context, _) => Text(
+        '${widget.prefix}${_animation.value.toStringAsFixed(0)}${widget.suffix}',
+        style: widget.style,
+      ),
     );
   }
 }

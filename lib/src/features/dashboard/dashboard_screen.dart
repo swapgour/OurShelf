@@ -1,6 +1,7 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../app.dart';
 import '../../data/category_style.dart';
@@ -52,6 +53,27 @@ class _DashboardBodyState extends State<_DashboardBody> {
   int? _touchedIndex;
   // null = "All" members.
   String? _selectedPayer;
+  // Categories excluded from the pie chart and the headline totals — e.g.
+  // hide "House EMI" to see what's spent without it. The full "By category"
+  // list below still shows a hidden category (dimmed, with its toggle) so
+  // it can be switched back on; only the chart/totals omit it.
+  final Set<String> _disabledCategories = {};
+
+  // Reused across rebuilds rather than built inline in `build()` — a
+  // `TweenAnimationBuilder` restarts its animation whenever it's given a
+  // *new* Tween object (Tween has no `==` override, so even an identical
+  // begin/end looks "changed"). Without this, every setState from the pie
+  // chart's own touch callback below would replay this pop-in and the
+  // percent bars' fill-in from scratch, looking like the whole screen
+  // refreshed.
+  static final Tween<double> _popInTween = Tween(begin: 0, end: 1);
+  final Map<String, Tween<double>> _percentTweens = {};
+
+  Tween<double> _percentTween(String category, double fraction) {
+    final cached = _percentTweens[category];
+    if (cached != null && cached.end == fraction) return cached;
+    return _percentTweens[category] = Tween(begin: 0, end: fraction);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -121,11 +143,26 @@ class _DashboardBodyState extends State<_DashboardBody> {
       );
     }
 
+    // Every category's total, regardless of enable/disable — the source
+    // for the "By category" list (so a disabled one still shows, dimmed,
+    // with its toggle) and for that list's percentages, which stay stable
+    // no matter what's toggled.
+    final byCategoryAll = <String, double>{};
+    for (final item in paid) {
+      byCategoryAll[item.category] = (byCategoryAll[item.category] ?? 0) + item.price!;
+    }
+    final grandTotal = byCategoryAll.values.fold(0.0, (a, b) => a + b);
+    final allEntries = byCategoryAll.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
+    // Only enabled categories feed the headline totals and the pie chart.
+    final activePaid = paid.where((i) => !_disabledCategories.contains(i.category)).toList();
+
     double total = 0;
     double spentThisMonth = 0;
     final now = DateTime.now();
     final byCategory = <String, double>{};
-    for (final item in paid) {
+    for (final item in activePaid) {
       final price = item.price!;
       total += price;
       byCategory[item.category] = (byCategory[item.category] ?? 0) + price;
@@ -143,7 +180,7 @@ class _DashboardBodyState extends State<_DashboardBody> {
 
     final entries = byCategory.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
-    final topCategory = entries.first;
+    final topCategory = entries.isNotEmpty ? entries.first : null;
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -192,7 +229,7 @@ class _DashboardBodyState extends State<_DashboardBody> {
                 delay: const Duration(milliseconds: 180),
                 child: _StatTile(
                   label: 'Top category',
-                  value: topCategory.key,
+                  value: topCategory?.key ?? '-',
                   icon: Icons.workspace_premium_outlined,
                   valueFontSize: 14,
                 ),
@@ -227,12 +264,21 @@ class _DashboardBodyState extends State<_DashboardBody> {
                 ),
                 const SizedBox(height: 12),
                 TweenAnimationBuilder<double>(
-                  tween: Tween(begin: 0, end: 1),
+                  tween: _popInTween,
                   duration: const Duration(milliseconds: 650),
                   curve: Curves.easeOutBack,
                   builder: (context, pop, child) =>
                       Transform.scale(scale: pop, child: child),
-                  child: AspectRatio(
+                  child: entries.isEmpty
+                      ? Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 32),
+                          child: Text(
+                            'All categories are hidden — switch one back on below to see it here.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: ourShelfTextSecondary),
+                          ),
+                        )
+                      : AspectRatio(
                     aspectRatio: 1.25,
                     child: Stack(
                       alignment: Alignment.center,
@@ -320,76 +366,120 @@ class _DashboardBodyState extends State<_DashboardBody> {
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 8),
-        ...List.generate(entries.length, (i) {
-          final entry = entries[i];
-          final percent = entry.value / total * 100;
+        ...List.generate(allEntries.length, (i) {
+          final entry = allEntries[i];
+          final percent = grandTotal == 0 ? 0.0 : entry.value / grandTotal * 100;
           final color = colorForCategory(entry.key);
+          final enabled = !_disabledCategories.contains(entry.key);
           return FadeSlideIn(
             delay: Duration(milliseconds: 260 + i * 50),
             child: Padding(
               padding: const EdgeInsets.only(bottom: 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 12,
-                        height: 12,
-                        decoration: BoxDecoration(
-                          color: color,
-                          shape: BoxShape.circle,
+              child: Opacity(
+                opacity: enabled ? 1 : 0.4,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () => _showCategoryDetail(context, entry.key, entry.value),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 12,
+                                  height: 12,
+                                  decoration: BoxDecoration(
+                                    color: color,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Icon(
+                                  iconForCategory(entry.key),
+                                  size: 16,
+                                  color: ourShelfTextSecondary,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    entry.key,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                                Text(
+                                  '₹${entry.value.toStringAsFixed(0)}',
+                                  style: const TextStyle(fontWeight: FontWeight.bold),
+                                ),
+                                const SizedBox(width: 8),
+                                SizedBox(
+                                  width: 42,
+                                  child: Text(
+                                    '${percent.toStringAsFixed(0)}%',
+                                    textAlign: TextAlign.right,
+                                    style: TextStyle(color: ourShelfTextSecondary),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Icon(
-                        iconForCategory(entry.key),
-                        size: 16,
-                        color: ourShelfTextSecondary,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          entry.key,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        Transform.scale(
+                          scale: 0.75,
+                          child: Switch(
+                            value: enabled,
+                            onChanged: (v) => setState(() {
+                              if (v) {
+                                _disabledCategories.remove(entry.key);
+                              } else {
+                                _disabledCategories.add(entry.key);
+                              }
+                            }),
+                          ),
                         ),
-                      ),
-                      Text(
-                        '₹${entry.value.toStringAsFixed(0)}',
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(width: 8),
-                      SizedBox(
-                        width: 42,
-                        child: Text(
-                          '${percent.toStringAsFixed(0)}%',
-                          textAlign: TextAlign.right,
-                          style: TextStyle(color: ourShelfTextSecondary),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    TweenAnimationBuilder<double>(
+                      tween: _percentTween(entry.key, percent / 100),
+                      duration: const Duration(milliseconds: 800),
+                      curve: Curves.easeOutCubic,
+                      builder: (context, fraction, _) => ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          value: fraction,
+                          minHeight: 6,
+                          backgroundColor: color.withValues(alpha: 0.12),
+                          valueColor: AlwaysStoppedAnimation(color),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  TweenAnimationBuilder<double>(
-                    tween: Tween(begin: 0, end: percent / 100),
-                    duration: const Duration(milliseconds: 800),
-                    curve: Curves.easeOutCubic,
-                    builder: (context, fraction, _) => ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: LinearProgressIndicator(
-                        value: fraction,
-                        minHeight: 6,
-                        backgroundColor: color.withValues(alpha: 0.12),
-                        valueColor: AlwaysStoppedAnimation(color),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           );
         }),
       ],
+    );
+  }
+
+  void _showCategoryDetail(BuildContext context, String category, double categoryTotal) {
+    final allPaid = widget.items
+        .where((i) => i.status == ItemStatus.bought && i.price != null)
+        .toList();
+    final paid = _selectedPayer == null
+        ? allPaid
+        : allPaid.where((i) => (i.paidByName ?? i.addedByName) == _selectedPayer).toList();
+    final items = paid.where((i) => i.category == category).toList()
+      ..sort((a, b) => (b.boughtAt ?? DateTime(0)).compareTo(a.boughtAt ?? DateTime(0)));
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _CategoryDetailSheet(category: category, total: categoryTotal, items: items),
     );
   }
 }
@@ -498,6 +588,95 @@ class _StatTile extends StatelessWidget {
             style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 12),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Lists every purchase that makes up one category's slice of the pie —
+/// opened by tapping a row in "By category".
+class _CategoryDetailSheet extends StatelessWidget {
+  const _CategoryDetailSheet({required this.category, required this.total, required this.items});
+
+  final String category;
+  final double total;
+  final List<ShoppingItem> items;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(iconForCategory(category), color: colorForCategory(category)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    category,
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                  ),
+                ),
+                Text(
+                  '₹${total.toStringAsFixed(0)}',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                ),
+              ],
+            ),
+            Text(
+              '${items.length} purchase${items.length == 1 ? '' : 's'}',
+              style: TextStyle(color: ourShelfTextSecondary, fontSize: 12.5),
+            ),
+            const SizedBox(height: 12),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.5),
+              child: items.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 24),
+                      child: Text('No purchases found.'),
+                    )
+                  : ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: items.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (context, i) {
+                        final item = items[i];
+                        final boughtAt = item.boughtAt;
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(item.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                                    Text(
+                                      [
+                                        if (boughtAt != null) DateFormat('d MMM yyyy').format(boughtAt),
+                                        item.paidByName ?? item.addedByName,
+                                      ].join(' · '),
+                                      style: TextStyle(color: ourShelfTextSecondary, fontSize: 12),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Text(
+                                '₹${item.price!.toStringAsFixed(0)}',
+                                style: const TextStyle(fontWeight: FontWeight.bold),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }

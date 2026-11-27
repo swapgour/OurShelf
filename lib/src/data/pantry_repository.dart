@@ -109,6 +109,49 @@ class PantryRepository {
     });
   }
 
+  /// Combines several pantry entries that are really the same product
+  /// (e.g. "Coriander" / "CORIANDER LEAF" / "Coriander Leaves") into one,
+  /// under [canonicalName]. Purchase totals from every item in [items] are
+  /// summed onto the survivor; everything else is deleted. Since the
+  /// survivor's id is derived from [canonicalName] (not necessarily any of
+  /// the originals), a later purchase of that same name lands on this doc
+  /// instead of recreating a split — the reason a merge writes a fresh doc
+  /// at the canonical id rather than just renaming one of the old ones.
+  Future<void> mergeItems({
+    required String groupId,
+    required List<PantryItem> items,
+    required String canonicalName,
+    required String category,
+    required String unit,
+  }) async {
+    if (items.length < 2) return;
+    final totalPurchased = items.fold<num>(0, (acc, i) => acc + i.totalPurchased);
+    final totalAmount = items.fold<num>(0, (acc, i) => acc + i.totalAmount);
+    final survivor = items.firstWhere(
+      (i) => i.name == canonicalName,
+      orElse: () => items.first,
+    );
+    final newId = _idFor(canonicalName);
+
+    final batch = _firestore.batch();
+    batch.set(_pantry(groupId).doc(newId), {
+      'name': canonicalName,
+      'category': category,
+      'unit': unit,
+      'level': stockLevelToString(survivor.level),
+      'totalPurchased': totalPurchased,
+      'totalAmount': totalAmount,
+      'updatedAt': FieldValue.serverTimestamp(),
+      if (survivor.expiryDate != null) 'expiryDate': Timestamp.fromDate(survivor.expiryDate!),
+    });
+    for (final item in items) {
+      if (item.id != newId) {
+        batch.delete(_pantry(groupId).doc(item.id));
+      }
+    }
+    await batch.commit();
+  }
+
   /// Same one-time migration as
   /// [ShoppingListRepository.recategorizeAllItems], for pantry entries.
   /// Never touches [PantryItem.unit] or [StockLevel] — category only.
