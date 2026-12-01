@@ -1,0 +1,5 @@
+// Reversed client ID for Google Sign-In's URL scheme (referenced from Info.plist
+// as $(GOOGLE_SIGNIN_REVERSED_CLIENT_ID)). Replace REPLACE_ME with the
+// REVERSED_CLIENT_ID value from ios/Runner/GoogleService-Info.plist once that
+// file has been downloaded from the Firebase console. See docs/ios-setup.md.
+GOOGLE_SIGNIN_REVERSED_CLIENT_ID = REPLACE_ME
