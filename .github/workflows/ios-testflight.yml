@@ -1,13 +1,11 @@
 name: iOS TestFlight
 
+# Manual only for now - this is for later, once the app is ready to move
+# toward an actual App Store release. Day-to-day test installs use the
+# "iOS Test Install" workflow (ad-hoc + Firebase App Distribution) instead,
+# which runs automatically on push.
 on:
   workflow_dispatch: {}
-  push:
-    branches: [main]
-    paths:
-      - "lib/**"
-      - "ios/**"
-      - "pubspec.yaml"
 
 jobs:
   build-and-upload:

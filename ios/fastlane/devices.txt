@@ -1,0 +1,6 @@
+Device ID	Device Name
+# Add one line per test iPhone, tab-separated: UDID then a friendly name.
+# Find a UDID without a Mac by opening https://get.udid.io in Safari on
+# the iPhone itself and following the prompt (installs a one-time profile
+# that shows the UDID) - see docs/ios-setup.md. Example:
+# 00008030-001A2B3C4D5E6F7G	Swapnil's iPhone

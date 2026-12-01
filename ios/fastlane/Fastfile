@@ -1,8 +1,7 @@
 default_platform(:ios)
 
 platform :ios do
-  desc "Build the Flutter iOS app and upload it to TestFlight"
-  lane :beta do
+  before_all do
     app_store_connect_api_key(
       key_id: ENV["ASC_KEY_ID"],
       issuer_id: ENV["ASC_ISSUER_ID"],
@@ -11,7 +10,35 @@ platform :ios do
     )
 
     setup_ci
+  end
 
+  desc "Build an ad-hoc signed build and send it to Firebase App Distribution for manual install on registered test iPhones"
+  lane :adhoc do
+    register_devices(devices_file: "./fastlane/devices.txt")
+
+    match(type: "adhoc", readonly: false, force_for_new_devices: true)
+
+    build_app(
+      workspace: "Runner.xcworkspace",
+      scheme: "Runner",
+      export_method: "ad-hoc",
+      export_options: {
+        provisioningProfiles: {
+          "com.ourshelf.app" => "match AdHoc com.ourshelf.app",
+        },
+      },
+    )
+
+    firebase_app_distribution(
+      app: ENV["FIREBASE_IOS_APP_ID"],
+      firebase_cli_token: ENV["FIREBASE_TOKEN"],
+      groups: "testers",
+      release_notes: "Automatic test build from CI.",
+    )
+  end
+
+  desc "Build and upload a new build to TestFlight (for later, once ready to prepare the App Store release)"
+  lane :beta do
     match(type: "appstore", readonly: false)
 
     build_app(
