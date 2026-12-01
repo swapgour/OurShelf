@@ -30,16 +30,33 @@ enum _ScanStage { pickImage, reading, review, empty }
 /// (closing it out as bought) or added as a new purchased item when it
 /// isn't already on the list.
 class ScanReceiptScreen extends ConsumerStatefulWidget {
-  const ScanReceiptScreen({super.key, required this.groupId});
+  const ScanReceiptScreen({super.key, required this.groupId, this.recoveredFile});
 
   final String groupId;
+
+  /// A photo recovered via [ImagePicker.retrieveLostData] after Android
+  /// killed the app while the camera app was in the foreground — see
+  /// [_AppShellState]'s startup check. When set, this screen jumps
+  /// straight into reading it instead of showing the pick buttons again.
+  final XFile? recoveredFile;
 
   @override
   ConsumerState<ScanReceiptScreen> createState() => _ScanReceiptScreenState();
 }
 
 class _ScanReceiptScreenState extends ConsumerState<ScanReceiptScreen> {
-  _ScanStage _stage = _ScanStage.pickImage;
+  late _ScanStage _stage =
+      widget.recoveredFile != null ? _ScanStage.reading : _ScanStage.pickImage;
+
+  @override
+  void initState() {
+    super.initState();
+    final recovered = widget.recoveredFile;
+    if (recovered != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _processPickedFile(recovered));
+    }
+  }
+
   List<ScanMatch> _matches = [];
   late List<bool> _selected;
   late List<double?> _prices;
@@ -86,7 +103,14 @@ class _ScanReceiptScreenState extends ConsumerState<ScanReceiptScreen> {
     final picker = ImagePicker();
     final file = await picker.pickImage(source: source, imageQuality: 85);
     if (file == null) return;
+    await _processPickedFile(file);
+  }
 
+  /// OCRs and stores a picked (or recovered) photo. Shared by the normal
+  /// pick flow and by [initState]'s lost-data recovery, so both paths stay
+  /// in sync — e.g. "Couldn't find anything" means the same thing either
+  /// way.
+  Future<void> _processPickedFile(XFile file) async {
     setState(() => _stage = _ScanStage.reading);
     unawaited(_storeOriginal(file.path, 'image/jpeg', file.name));
     final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
@@ -602,8 +626,8 @@ class _ReviewBody extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 12,
                             color: match.isNewItem
-                                ? Colors.orange.shade800
-                                : Colors.green.shade700,
+                                ? ourShelfWarning
+                                : ourShelfSuccess,
                           ),
                         ),
                         const Spacer(),

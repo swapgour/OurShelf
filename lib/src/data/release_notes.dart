@@ -19,6 +19,8 @@ const releaseNotes = [
       'Fixed: Dashboard now starts fresh at ₹0 each new month instead of mixing every past month\'s spending into the same pie chart and totals — browse earlier months with the new arrows at the top',
       'Changed: the shopping list\'s "Bought" section now only shows this month\'s purchases — tap the new "History" button to browse any past month\'s purchases by category, consolidated into a simple table (name, total quantity, total amount)',
       'Changed: Document History now defaults to the current month instead of listing every document ever saved — switch the Month filter to browse or see everything again',
+      'Fixed: taking a photo in Scan no longer loses the photo if Android restarts the app mid-capture (common on low memory) — it now picks up right where it left off',
+      'Fixed: several list/item text colors that stayed hard to read in dark mode now follow the theme properly',
       'Added: products auto-categorize everywhere (manual add included) using a shared catalogue of 150+ items, aliases and regional names',
       'Added: one-tap "Reclassify all items" to correct existing items into the finalized 18-category list, with a before/after report',
       'Added: the app now checks for updates on launch and offers to install a new release automatically once it has downloaded',

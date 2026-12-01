@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../app.dart';
 import '../../data/providers.dart';
@@ -7,6 +8,7 @@ import '../home/home_screen.dart';
 import '../more/more_screen.dart';
 import '../pantry/pantry_screen.dart';
 import '../purchase/add_purchase_screen.dart';
+import '../scan/scan_receipt_screen.dart';
 import '../shopping_list/shopping_list_screen.dart';
 
 /// The app's root frame once signed in: a persistent bottom nav (Home,
@@ -22,6 +24,11 @@ class AppShell extends ConsumerStatefulWidget {
 class _AppShellState extends ConsumerState<AppShell> {
   int _tabIndex = 0;
 
+  // Guards against repeating the check below on every rebuild (tab
+  // switches etc. call _buildShell again) — it only needs to run once per
+  // app launch.
+  bool _checkedLostPhoto = false;
+
   @override
   Widget build(BuildContext context) {
     final groupIdAsync = ref.watch(activeGroupIdProvider);
@@ -35,7 +42,32 @@ class _AppShellState extends ConsumerState<AppShell> {
     );
   }
 
+  /// Android can kill the app while the system camera is open (e.g. under
+  /// memory pressure) and then relaunches it from scratch — landing back
+  /// here, not on the Scan screen, with the photo the user just took
+  /// otherwise silently lost. This recovers it and jumps straight into
+  /// the scan flow with it, instead of the photo just vanishing. See
+  /// https://pub.dev/packages/image_picker#handling-mainactivity-destruction.
+  Future<void> _checkLostPhoto(String groupId) async {
+    try {
+      final response = await ImagePicker().retrieveLostData();
+      final file = response.file;
+      if (file == null || !mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => ScanReceiptScreen(groupId: groupId, recoveredFile: file),
+        ),
+      );
+    } catch (_) {
+      // Nothing to recover — the normal case on every other app launch.
+    }
+  }
+
   Widget _buildShell(String groupId) {
+    if (!_checkedLostPhoto) {
+      _checkedLostPhoto = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _checkLostPhoto(groupId));
+    }
     final pages = [
       HomeScreen(groupId: groupId, onOpenTab: (i) => setState(() => _tabIndex = i)),
       const ShoppingListScreen(),

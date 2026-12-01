@@ -572,7 +572,7 @@ class _ShoppingList extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: Colors.grey.shade700,
+                      color: ourShelfTextSecondary,
                       letterSpacing: 0.3,
                     ),
                   ),
@@ -587,10 +587,10 @@ class _ShoppingList extends StatelessWidget {
         const SizedBox(height: 20),
         Row(
           children: [
-            const Icon(
+            Icon(
               Icons.check_circle_outline,
               size: 20,
-              color: Colors.grey,
+              color: ourShelfTextSecondary,
             ),
             const SizedBox(width: 6),
             Expanded(
@@ -610,11 +610,11 @@ class _ShoppingList extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         if (bought.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
             child: Text(
               "Nothing bought yet this month.",
-              style: TextStyle(color: Colors.grey),
+              style: TextStyle(color: ourShelfTextSecondary),
             ),
           )
         else
@@ -860,7 +860,7 @@ class _ItemTile extends ConsumerWidget {
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w600,
-                            color: bought ? Colors.grey : Colors.black87,
+                            color: bought ? ourShelfTextSecondary : ourShelfTextPrimary,
                             decoration: bought
                                 ? TextDecoration.lineThrough
                                 : TextDecoration.none,
@@ -872,7 +872,7 @@ class _ItemTile extends ConsumerWidget {
                           details,
                           style: TextStyle(
                             fontSize: 12,
-                            color: Colors.grey.shade600,
+                            color: ourShelfTextSecondary,
                           ),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -945,7 +945,7 @@ class _AnimatedCheck extends StatelessWidget {
           shape: BoxShape.circle,
           color: checked ? accent : Colors.transparent,
           border: Border.all(
-            color: checked ? accent : Colors.grey.shade400,
+            color: checked ? accent : ourShelfBorder,
             width: 2,
           ),
         ),
@@ -1775,13 +1775,13 @@ class _PasteListSheetState extends ConsumerState<_PasteListSheet> {
                   ),
                 ),
                 const SizedBox(height: 4),
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 16),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Text(
                     "One item per line, or separated by commas. If you don't "
                     "give a quantity we'll default it sensibly (kg, packet, "
                     "litre…) based on the item.",
-                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                    style: TextStyle(fontSize: 12, color: ourShelfTextSecondary),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -1802,7 +1802,7 @@ class _PasteListSheetState extends ConsumerState<_PasteListSheet> {
                     alignment: Alignment.centerLeft,
                     child: Text(
                       'Found ${drafts.length} item${drafts.length == 1 ? '' : 's'} — review before adding',
-                      style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+                      style: TextStyle(color: ourShelfTextSecondary, fontSize: 13),
                     ),
                   ),
                 ),
