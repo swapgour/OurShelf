@@ -88,15 +88,10 @@ class _AskAiScreenState extends State<AskAiScreen> {
       setState(() => _messages.add(_Message(role: 'assistant', text: answer)));
     } on AiAccessException catch (e) {
       if (!mounted) return;
-      if (e.byokKeyInvalid) {
+      if (e.isByokFailure) {
         setState(
           () => _messages.add(
-            const _Message(
-              role: 'assistant',
-              text: 'Your saved AI key stopped working (it may have been revoked or '
-                  'rate-limited) — check it in Subscription & AI settings.',
-              isError: true,
-            ),
+            _Message(role: 'assistant', text: e.message, isError: true),
           ),
         );
       } else {

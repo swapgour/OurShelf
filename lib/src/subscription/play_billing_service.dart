@@ -22,7 +22,7 @@ class SubscriptionPlan {
   /// Console.
   final String basePlanId;
 
-  /// Localized, store-formatted price (e.g. "₹49.00").
+  /// Localized, store-formatted price (e.g. "₹99.00").
   final String formattedPrice;
 
   final String offerToken;

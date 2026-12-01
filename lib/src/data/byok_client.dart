@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:http/http.dart' as http;
 
+import '../ai/ai_access_exception.dart';
 import '../notifications/push_trigger.dart' show kNotifyWorkerUrl;
 
 /// Saving a "bring your own key" AI credential and clearing it work
@@ -19,8 +20,8 @@ class ByokClient {
   final http.Client _client;
   final FirebaseFirestore _firestore;
 
-  /// Throws with the Worker's error code (e.g. 'byok_key_invalid') as the
-  /// exception message if the key doesn't actually work.
+  /// Throws [AiAccessException] (with a specific, directly displayable
+  /// [AiAccessException.message]) if the key doesn't actually work.
   Future<void> saveKey({
     required String groupId,
     required String provider,
@@ -44,7 +45,7 @@ class ByokClient {
         .timeout(const Duration(seconds: 20));
     if (res.statusCode != 200) {
       final body = jsonDecode(res.body) as Map<String, dynamic>;
-      throw Exception(body['error'] as String? ?? 'Could not save that key.');
+      throw AiAccessException(body['error'] as String? ?? 'byok_key_invalid');
     }
   }
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../ai/ai_access_exception.dart';
 import '../../app.dart';
 import '../../auth/auth_providers.dart';
 import '../../data/byok_client.dart';
@@ -99,10 +100,13 @@ class _AiAccessScreenState extends ConsumerState<AiAccessScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Key saved — Ask AI is unlocked for your whole household.')),
       );
+    } on AiAccessException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('That key didn\'t work: ${e.toString().replaceAll('Exception: ', '')}')),
+        SnackBar(content: Text('That key didn\'t work: $e')),
       );
     } finally {
       if (mounted) setState(() => _savingKey = false);
