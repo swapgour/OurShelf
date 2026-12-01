@@ -34,8 +34,12 @@ class _DocumentLibraryScreenState extends ConsumerState<DocumentLibraryScreen> {
   final _searchController = TextEditingController();
   String _search = '';
   String? _category;
-  int? _year;
-  int? _month;
+  // Defaults to the current month rather than "All" — otherwise every
+  // month's bills pile up in one endless list forever. The existing
+  // Year/Month chips below still switch to "All" or any other month, so
+  // older documents stay just as reachable, just not the default view.
+  int? _year = DateTime.now().year;
+  int? _month = DateTime.now().month;
   bool _uploading = false;
 
   @override
@@ -301,7 +305,10 @@ class _DocumentLibraryScreenState extends ConsumerState<DocumentLibraryScreen> {
                           child: Text(
                             docs.isEmpty
                                 ? 'No documents saved yet — scan a bill or tap "Add document".'
-                                : 'Nothing matches your search/filters.',
+                                : _year != null && _month != null && _category == null && _search.isEmpty
+                                    ? 'No documents in ${DateFormat('MMMM yyyy').format(DateTime(_year!, _month!))} — '
+                                        'tap the Month filter above to check another month, or "All".'
+                                    : 'Nothing matches your search/filters.',
                             textAlign: TextAlign.center,
                             style: TextStyle(color: ourShelfTextSecondary),
                           ),

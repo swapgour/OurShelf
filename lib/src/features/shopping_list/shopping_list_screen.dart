@@ -20,6 +20,7 @@ import '../groups/group_sheet.dart';
 import '../pantry/pantry_screen.dart';
 import '../reminders/reminders_screen.dart';
 import '../scan/scan_receipt_screen.dart';
+import 'purchase_history_screen.dart';
 import '../../widgets/motion.dart';
 
 final _userProfileProvider = StreamProvider.autoDispose<UserProfile?>((ref) {
@@ -501,7 +502,20 @@ class _ShoppingList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final toBuy = items.where((i) => i.status == ItemStatus.toBuy).toList();
-    final bought = items.where((i) => i.status == ItemStatus.bought).toList();
+    // Only this calendar month's purchases show here — otherwise "Bought"
+    // would grow forever and every past month's shopping would still be
+    // sitting on the list. Earlier months live in Purchase history instead
+    // (see the button below), not mixed in here.
+    final now = DateTime.now();
+    final bought = items
+        .where(
+          (i) =>
+              i.status == ItemStatus.bought &&
+              i.boughtAt != null &&
+              i.boughtAt!.year == now.year &&
+              i.boughtAt!.month == now.month,
+        )
+        .toList();
 
     if (items.isEmpty) {
       return const Padding(
@@ -570,27 +584,43 @@ class _ShoppingList extends StatelessWidget {
             ),
           ],
         ),
-        if (bought.isNotEmpty) ...[
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              const Icon(
-                Icons.check_circle_outline,
-                size: 20,
-                color: Colors.grey,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                'Bought (${bought.length})',
+        const SizedBox(height: 20),
+        Row(
+          children: [
+            const Icon(
+              Icons.check_circle_outline,
+              size: 20,
+              color: Colors.grey,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'Bought this month (${bought.length})',
                 style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
-            ],
-          ),
-          const SizedBox(height: 4),
+            ),
+            TextButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => PurchaseHistoryScreen(groupId: groupId)),
+              ),
+              icon: const Icon(Icons.history, size: 16),
+              label: const Text('History'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        if (bought.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              "Nothing bought yet this month.",
+              style: TextStyle(color: Colors.grey),
+            ),
+          )
+        else
           ...bought.map(
             (item) => _ItemTile(groupId: groupId, item: item, isViewer: isViewer),
           ),
-        ],
       ],
     );
   }
