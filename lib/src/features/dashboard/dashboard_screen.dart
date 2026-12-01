@@ -11,8 +11,9 @@ import '../../data/shopping_item.dart';
 import '../../widgets/motion.dart';
 
 /// The "where did the money go" screen: a touch-interactive pie chart of
-/// spend by category plus the headline numbers (total, this month,
-/// projected, top category) — the royal-themed home for expense analytics.
+/// spend by category plus the headline numbers, all scoped to one month at
+/// a time (defaulting to the current month, with arrows to browse past
+/// months) — the royal-themed home for expense analytics.
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key, required this.groupId});
 
@@ -53,6 +54,33 @@ class _DashboardBodyState extends State<_DashboardBody> {
   int? _touchedIndex;
   // null = "All" members.
   String? _selectedPayer;
+  // The month this whole screen is scoped to — everything below (pie
+  // chart, totals, "By category") is filtered to purchases made in this
+  // calendar month, so a new month always starts fresh at ₹0 instead of
+  // silently folding every past month's spending into the same totals.
+  // Normalized to the 1st so month-arithmetic below stays simple.
+  DateTime _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month);
+
+  bool get _isCurrentMonth {
+    final now = DateTime.now();
+    return _selectedMonth.year == now.year && _selectedMonth.month == now.month;
+  }
+
+  void _goToPreviousMonth() {
+    setState(() => _selectedMonth = DateTime(_selectedMonth.year, _selectedMonth.month - 1));
+  }
+
+  void _goToNextMonth() {
+    if (_isCurrentMonth) return; // never navigate into the future
+    setState(() => _selectedMonth = DateTime(_selectedMonth.year, _selectedMonth.month + 1));
+  }
+
+  bool _inSelectedMonth(ShoppingItem item) {
+    final boughtAt = item.boughtAt;
+    return boughtAt != null &&
+        boughtAt.year == _selectedMonth.year &&
+        boughtAt.month == _selectedMonth.month;
+  }
   // Categories excluded from the pie chart and the headline totals — e.g.
   // hide "House EMI" to see what's spent without it. The full "By category"
   // list below still shows a hidden category (dimmed, with its toggle) so
@@ -77,9 +105,31 @@ class _DashboardBodyState extends State<_DashboardBody> {
 
   @override
   Widget build(BuildContext context) {
-    final allPaid = widget.items
+    final allPaidEver = widget.items
         .where((i) => i.status == ItemStatus.bought && i.price != null)
         .toList();
+    final allPaid = allPaidEver.where(_inSelectedMonth).toList();
+
+    final monthSwitcher = Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          IconButton(
+            onPressed: _goToPreviousMonth,
+            icon: const Icon(Icons.chevron_left),
+          ),
+          Text(
+            DateFormat('MMMM yyyy').format(_selectedMonth),
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+          ),
+          IconButton(
+            onPressed: _isCurrentMonth ? null : _goToNextMonth,
+            icon: const Icon(Icons.chevron_right),
+          ),
+        ],
+      ),
+    );
 
     // Every group member, plus any past payer not currently a member (so a
     // removed/renamed member's old purchases are still filterable) — shown
@@ -124,16 +174,19 @@ class _DashboardBodyState extends State<_DashboardBody> {
     if (paid.isEmpty) {
       return Column(
         children: [
-          if (filterBar != null) Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 0), child: filterBar),
+          Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 0), child: monthSwitcher),
+          if (filterBar != null) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 0), child: filterBar),
           Expanded(
             child: Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: Text(
-                  _selectedPayer == null
-                      ? 'No priced purchases yet. Mark items bought with a price to '
-                          'see your spending breakdown here.'
-                      : '$_selectedPayer hasn\'t paid for anything yet.',
+                  _selectedPayer != null
+                      ? '$_selectedPayer hasn\'t paid for anything in ${DateFormat('MMMM yyyy').format(_selectedMonth)}.'
+                      : _isCurrentMonth
+                          ? 'No priced purchases yet this month. Mark items bought with a '
+                              'price to see your spending breakdown here.'
+                          : 'No priced purchases in ${DateFormat('MMMM yyyy').format(_selectedMonth)}.',
                   textAlign: TextAlign.center,
                 ),
               ),
@@ -158,25 +211,25 @@ class _DashboardBodyState extends State<_DashboardBody> {
     // Only enabled categories feed the headline totals and the pie chart.
     final activePaid = paid.where((i) => !_disabledCategories.contains(i.category)).toList();
 
+    // `paid`/`activePaid` are already scoped to `_selectedMonth`, so this
+    // total IS that month's spend — no separate "this month" figure needed.
     double total = 0;
-    double spentThisMonth = 0;
-    final now = DateTime.now();
     final byCategory = <String, double>{};
     for (final item in activePaid) {
       final price = item.price!;
       total += price;
       byCategory[item.category] = (byCategory[item.category] ?? 0) + price;
-      final boughtAt = item.boughtAt;
-      if (boughtAt != null &&
-          boughtAt.year == now.year &&
-          boughtAt.month == now.month) {
-        spentThisMonth += price;
-      }
     }
-    final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
-    final projected = now.day > 0
-        ? spentThisMonth / now.day * daysInMonth
-        : spentThisMonth;
+
+    // "Projected" only makes sense while the month is still in progress —
+    // for a past, fully-elapsed month there's nothing left to project, so
+    // that tile shows the daily average instead.
+    final daysInSelectedMonth = DateTime(_selectedMonth.year, _selectedMonth.month + 1, 0).day;
+    final secondTileLabel = _isCurrentMonth ? 'Projected / month' : 'Daily average';
+    final daysElapsed = DateTime.now().day;
+    final secondTileValue = _isCurrentMonth
+        ? (daysElapsed > 0 ? total / daysElapsed * daysInSelectedMonth : total)
+        : (daysInSelectedMonth > 0 ? total / daysInSelectedMonth : 0.0);
 
     final entries = byCategory.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
@@ -185,13 +238,14 @@ class _DashboardBodyState extends State<_DashboardBody> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        monthSwitcher,
         ?filterBar,
         Row(
           children: [
             Expanded(
               child: FadeSlideIn(
                 child: _StatTile(
-                  label: 'Total spent',
+                  label: 'Spent in ${DateFormat('MMMM').format(_selectedMonth)}',
                   numericValue: total,
                   icon: Icons.account_balance_wallet_outlined,
                 ),
@@ -202,9 +256,10 @@ class _DashboardBodyState extends State<_DashboardBody> {
               child: FadeSlideIn(
                 delay: const Duration(milliseconds: 60),
                 child: _StatTile(
-                  label: 'This month',
-                  numericValue: spentThisMonth,
-                  icon: Icons.calendar_month_outlined,
+                  label: 'Purchases',
+                  value: '${paid.length}',
+                  icon: Icons.receipt_long_outlined,
+                  valueFontSize: 20,
                 ),
               ),
             ),
@@ -217,8 +272,8 @@ class _DashboardBodyState extends State<_DashboardBody> {
               child: FadeSlideIn(
                 delay: const Duration(milliseconds: 120),
                 child: _StatTile(
-                  label: 'Projected / month',
-                  numericValue: projected,
+                  label: secondTileLabel,
+                  numericValue: secondTileValue,
                   icon: Icons.trending_up,
                 ),
               ),
@@ -470,6 +525,7 @@ class _DashboardBodyState extends State<_DashboardBody> {
   void _showCategoryDetail(BuildContext context, String category, double categoryTotal) {
     final allPaid = widget.items
         .where((i) => i.status == ItemStatus.bought && i.price != null)
+        .where(_inSelectedMonth)
         .toList();
     final paid = _selectedPayer == null
         ? allPaid

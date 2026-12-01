@@ -16,6 +16,7 @@ const releaseNotes = [
     date: 'Nov 2026',
     lines: [
       'Added: Subscription & AI — subscribe (₹49/mo or ₹499/yr) to unlock Ask AI, AI-powered receipt scanning and Pantry PDF export for your whole household, or bring your own free Groq/OpenAI key instead and never pay',
+      'Fixed: Dashboard now starts fresh at ₹0 each new month instead of mixing every past month\'s spending into the same pie chart and totals — browse earlier months with the new arrows at the top',
       'Added: products auto-categorize everywhere (manual add included) using a shared catalogue of 150+ items, aliases and regional names',
       'Added: one-tap "Reclassify all items" to correct existing items into the finalized 18-category list, with a before/after report',
       'Added: the app now checks for updates on launch and offers to install a new release automatically once it has downloaded',
