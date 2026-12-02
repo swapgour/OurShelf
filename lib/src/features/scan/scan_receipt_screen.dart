@@ -15,6 +15,8 @@ import '../../ai/receipt_ai_client.dart';
 import '../../app.dart';
 import '../../auth/auth_providers.dart';
 import '../../data/category_style.dart';
+import '../../data/document_repository.dart';
+import '../../data/image_compression.dart';
 import '../../data/providers.dart';
 import '../../data/stored_document.dart';
 import '../../data/purchase_commit.dart';
@@ -83,12 +85,17 @@ class _ScanReceiptScreenState extends ConsumerState<ScanReceiptScreen> {
     try {
       final user = ref.read(authStateProvider).value;
       if (user == null) return;
-      final bytes = await File(path).readAsBytes();
+      var bytes = await File(path).readAsBytes();
+      var storedMimeType = mimeType;
+      if (mimeType.startsWith('image/') && bytes.lengthInBytes > DocumentRepository.maxFileBytes) {
+        bytes = await compressImageIfNeeded(bytes, DocumentRepository.maxFileBytes);
+        storedMimeType = 'image/jpeg';
+      }
       await ref.read(documentRepositoryProvider).uploadDocument(
         groupId: widget.groupId,
         bytes: bytes,
         name: name,
-        mimeType: mimeType,
+        mimeType: storedMimeType,
         category: 'Other',
         uploadedByUid: user.uid,
         uploadedByName: user.displayName ?? user.phoneNumber ?? 'Member',

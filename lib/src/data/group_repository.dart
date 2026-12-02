@@ -53,6 +53,12 @@ class GroupRepository {
       'inviteCode': code,
       'createdBy': uid,
       'createdAt': FieldValue.serverTimestamp(),
+      // Starts this household's 14-day free trial — server-timestamped so
+      // it can't be backdated/forward-dated by a crafted client, and never
+      // writable again after creation (see firestore.rules). A group
+      // created before this field existed just has none, which
+      // isTrialExpired() treats as "no countdown applies", not "expired".
+      'trialStartedAt': FieldValue.serverTimestamp(),
       'members': {
         uid: {'displayName': displayName, 'role': 'admin'},
       },

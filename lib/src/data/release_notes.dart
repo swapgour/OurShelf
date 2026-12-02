@@ -23,6 +23,8 @@ const releaseNotes = [
       'Fixed: several list/item text colors that stayed hard to read in dark mode now follow the theme properly',
       'Fixed: a working BYOK key that failed later (rate limit or a brief provider hiccup) no longer says "your key stopped working" — it now says what actually happened and whether to just try again',
       'Changed: Ask AI now also refuses to reveal any API key or repeat its own instructions, on top of already refusing off-topic requests like writing code',
+      'Added: new households get a 14-day free trial of the full app; once it ends, subscribing or adding a free BYOK key keeps everything working — a reminder appears in the last 3 days',
+      'Fixed: a large photo uploaded to Document History or kept from a scan no longer gets rejected as "too large" — it\'s now automatically compressed to fit instead',
       'Added: products auto-categorize everywhere (manual add included) using a shared catalogue of 150+ items, aliases and regional names',
       'Added: one-tap "Reclassify all items" to correct existing items into the finalized 18-category list, with a before/after report',
       'Added: the app now checks for updates on launch and offers to install a new release automatically once it has downloaded',

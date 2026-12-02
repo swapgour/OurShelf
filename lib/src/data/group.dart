@@ -97,6 +97,7 @@ class Group {
     this.shoppingNow = const [],
     this.subscription,
     this.aiConfig = const AiConfig(provider: null, model: null),
+    this.trialStartedAt,
   });
 
   final String id;
@@ -106,6 +107,15 @@ class Group {
   final List<ShopperStatus> shoppingNow;
   final GroupSubscription? subscription;
   final AiConfig aiConfig;
+
+  /// When this household's free trial began — set once, server-side, at
+  /// group creation (`GroupRepository.ensureGroupForUser`) and never
+  /// writable afterward (see firestore.rules, same carve-out as
+  /// `subscription`). Null for every group that existed before this field
+  /// was introduced — deliberately treated as "no countdown applies" by
+  /// [isTrialExpired] rather than "expired", so nobody already using the
+  /// app gets locked out retroactively.
+  final DateTime? trialStartedAt;
 
   factory Group.fromMap(String id, Map<String, dynamic> map) {
     final membersMap = (map['members'] as Map<String, dynamic>? ?? {});
@@ -127,6 +137,7 @@ class Group {
           .toList(),
       subscription: subscriptionMap == null ? null : GroupSubscription.fromMap(subscriptionMap),
       aiConfig: AiConfig.fromMap(map['aiConfig'] as Map<String, dynamic>?),
+      trialStartedAt: (map['trialStartedAt'] as Timestamp?)?.toDate(),
     );
   }
 }
@@ -140,4 +151,31 @@ bool isGroupSubscribed(Group? group) {
   if (sub == null || sub.status != 'active') return false;
   final expiresAt = sub.expiresAt;
   return expiresAt != null && expiresAt.isAfter(DateTime.now());
+}
+
+const trialDurationDays = 14;
+
+/// False for a group with no [Group.trialStartedAt] at all (grandfathered
+/// — see that field's doc) or one still within its 14 days; true once
+/// that window has genuinely passed.
+bool isTrialExpired(Group? group) {
+  final start = group?.trialStartedAt;
+  if (start == null) return false;
+  return DateTime.now().isAfter(start.add(const Duration(days: trialDurationDays)));
+}
+
+/// Null when no countdown applies (grandfathered group); otherwise how
+/// many of the 14 days are left, clamped to [0, 14].
+int? trialDaysRemaining(Group? group) {
+  final start = group?.trialStartedAt;
+  if (start == null) return null;
+  final end = start.add(const Duration(days: trialDurationDays));
+  return end.difference(DateTime.now()).inDays.clamp(0, trialDurationDays);
+}
+
+/// The one gate `AppShell` checks to decide whether the whole app (not
+/// just AI/PDF export) is usable: subscribed, or a BYOK key is configured
+/// (both unlock forever), or the trial simply hasn't run out yet.
+bool hasFullAppAccess(Group? group) {
+  return isGroupSubscribed(group) || group?.aiConfig.provider != null || !isTrialExpired(group);
 }

@@ -3,13 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../app.dart';
+import '../../data/group.dart';
 import '../../data/providers.dart';
+import '../../subscription/trial_reminder.dart';
 import '../home/home_screen.dart';
 import '../more/more_screen.dart';
 import '../pantry/pantry_screen.dart';
 import '../purchase/add_purchase_screen.dart';
 import '../scan/scan_receipt_screen.dart';
 import '../shopping_list/shopping_list_screen.dart';
+import '../subscription/trial_locked_screen.dart';
 
 /// The app's root frame once signed in: a persistent bottom nav (Home,
 /// Shopping, Add, Pantry, More) with a raised center Add button that opens
@@ -28,6 +31,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   // switches etc. call _buildShell again) — it only needs to run once per
   // app launch.
   bool _checkedLostPhoto = false;
+  bool _checkedTrialNudge = false;
 
   @override
   Widget build(BuildContext context) {
@@ -68,6 +72,25 @@ class _AppShellState extends ConsumerState<AppShell> {
       _checkedLostPhoto = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => _checkLostPhoto(groupId));
     }
+
+    final group = ref.watch(groupStreamProvider(groupId)).value;
+
+    // Blocks the *entire* shell below — not just AI/PDF export — once a
+    // household's 14-day free trial has run out with no subscription and
+    // no BYOK key. A group with no trialStartedAt at all (every group that
+    // existed before this feature shipped) is grandfathered and never
+    // reaches this branch — see hasFullAppAccess/isTrialExpired.
+    if (!hasFullAppAccess(group)) {
+      return TrialLockedScreen(groupId: groupId);
+    }
+
+    if (!_checkedTrialNudge) {
+      _checkedTrialNudge = true;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => TrialReminder.maybeShow(context, groupId, group),
+      );
+    }
+
     final pages = [
       HomeScreen(groupId: groupId, onOpenTab: (i) => setState(() => _tabIndex = i)),
       const ShoppingListScreen(),

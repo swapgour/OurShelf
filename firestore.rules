@@ -14,18 +14,21 @@ service cloud.firestore {
     match /groups/{groupId} {
       allow read: if request.auth != null
         && request.auth.uid in resource.data.members;
-      // An existing member can update anything EXCEPT `subscription` —
-      // that's written only by the Cloudflare Worker (an admin identity,
-      // not subject to these rules at all) after it verifies a real Play
-      // Billing purchase. Without this carve-out, any member could
-      // "activate" a free subscription by writing straight to Firestore.
+      // An existing member can update anything EXCEPT `subscription` or
+      // `trialStartedAt`. `subscription` is written only by the Cloudflare
+      // Worker (an admin identity, not subject to these rules at all)
+      // after it verifies a real Play Billing purchase — without this
+      // carve-out, any member could "activate" a free subscription by
+      // writing straight to Firestore. `trialStartedAt` is set once, at
+      // group creation, and must never move again — otherwise a member
+      // could keep resetting their own household's 14-day trial forever.
       // Someone who ISN'T yet a member can only join by code — a write
       // that adds nothing but their own entry to `members` and touches no
       // other field — never remove or change anyone else, or edit the
       // group's other fields.
       allow update: if request.auth != null && (
         (request.auth.uid in resource.data.members
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['subscription']))
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['subscription', 'trialStartedAt']))
         || (
           !(request.auth.uid in resource.data.members)
           && request.auth.uid in request.resource.data.members

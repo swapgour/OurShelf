@@ -14,6 +14,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../app.dart';
 import '../../auth/auth_providers.dart';
 import '../../data/document_repository.dart';
+import '../../data/image_compression.dart';
 import '../../data/providers.dart';
 import '../../data/stored_document.dart';
 
@@ -73,6 +74,21 @@ class _DocumentLibraryScreenState extends ConsumerState<DocumentLibraryScreen> {
           : name.toLowerCase().endsWith('.png')
               ? 'image/png'
               : 'image/jpeg';
+    }
+
+    // Photos especially can easily exceed the in-app storage cap — shrink
+    // one down automatically (quality first, then resolution) rather than
+    // just rejecting it and making the user go find a way to make it
+    // smaller themselves. PDFs are left as-is; recompressing a PDF's own
+    // embedded images isn't something to attempt here.
+    if (mimeType.startsWith('image/') && bytes.lengthInBytes > DocumentRepository.maxFileBytes) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Photo is large — compressing before upload…')),
+        );
+      }
+      bytes = await compressImageIfNeeded(bytes, DocumentRepository.maxFileBytes);
+      mimeType = 'image/jpeg'; // compression always re-encodes as JPEG
     }
 
     if (!mounted) return;
