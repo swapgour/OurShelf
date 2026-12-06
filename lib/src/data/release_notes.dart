@@ -15,6 +15,7 @@ const releaseNotes = [
     version: '1.2.0',
     date: 'Nov 2026',
     lines: [
+      'Changed: new app icon and in-app logo — a house with a grocery receipt, shopping basket and savings coin, replacing the pantry-jars mark everywhere (launcher icon, splash screen, Home header, Pantry PDF export)',
       'Fixed: scanning a bill where a long product name and its Qty/MRP/Rate/Amt columns print on separate lines (common on narrow thermal-printer receipts) now correctly reads the quantity and actual amount instead of losing them',
       'Fixed: a scanned item name starting with "Cash..." (e.g. Cashew), "Card..." (e.g. Cardamom) or containing a model code ending in digits (e.g. "RS2") no longer gets mistaken for a boilerplate line or a price',
       'Fixed: adding an item from the shopping list\'s + button, a catalogue chip or a frequent item now shows a confirmation that it was added instead of silently doing nothing',

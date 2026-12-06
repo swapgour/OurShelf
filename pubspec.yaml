@@ -77,14 +77,14 @@ dev_dependencies:
   flutter_launcher_icons: ^0.14.4
 
 # Regenerate the launcher icon with: dart run flutter_launcher_icons
-# The source PNGs are rendered from lib/src/widgets/jar_shelf_icon.dart by
-# tool/export_icon.dart (run `flutter test tool/export_icon.dart` after
-# changing that painter, then rerun the command above).
+# The source PNGs are a user-supplied brand image (assets/icon/icon.png /
+# icon_foreground.png), not generated from lib/src/widgets/jar_shelf_icon.dart
+# any more — that painter is unused now but left in place.
 flutter_launcher_icons:
   android: "ic_launcher"
   min_sdk_android: 21
   image_path: "assets/icon/icon.png"
-  adaptive_icon_background: "#351653"
+  adaptive_icon_background: "#FEF5E3"
   adaptive_icon_foreground: "assets/icon/icon_foreground.png"
 
 # For information on the generic Dart part of this file, see the
@@ -99,6 +99,7 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/icon/icon.png
     - assets/icon/icon_doc.png
 
   # To add assets to your application, add an assets section, like this:

@@ -8,7 +8,6 @@ import '../../data/pantry_item.dart';
 import '../../data/providers.dart';
 import '../../data/shopping_item.dart';
 import '../../data/user_profile.dart';
-import '../../widgets/jar_shelf_icon.dart';
 import '../../widgets/motion.dart';
 import '../activity/activity_screen.dart';
 import '../ai/ask_ai_screen.dart';
@@ -78,7 +77,10 @@ class HomeScreen extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
               child: Row(
                 children: [
-                  const JarShelfIcon(size: 26),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(7),
+                    child: Image.asset('assets/icon/icon.png', width: 26, height: 26),
+                  ),
                   const SizedBox(width: 8),
                   Text(
                     'OurShelf',

@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../app.dart';
-import '../../widgets/jar_shelf_icon.dart';
 import '../auth_gate.dart';
 
 /// The app's animated splash: the background glows and drifting bubbles
@@ -222,8 +221,11 @@ class _SplashScreenState extends State<SplashScreen>
                                             ),
                                           ],
                                         ),
-                                        padding: const EdgeInsets.all(22),
-                                        child: const JarShelfIcon(size: 56),
+                                        padding: const EdgeInsets.all(10),
+                                        child: ClipRRect(
+                                          borderRadius: BorderRadius.circular(16),
+                                          child: Image.asset('assets/icon/icon.png', width: 80, height: 80),
+                                        ),
                                       ),
                                     ],
                                   ),
