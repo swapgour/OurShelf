@@ -79,4 +79,55 @@ void main() {
 
     expect(parsed.length, 9);
   });
+
+  test('parses a classic single-line Sl/Description/Qty/Rate/Amount bill', () {
+    final lines = [
+      'Freshly Grow',
+      'Doddabanahalli, Kannamangala Post',
+      'Bidarahalli Hobali, Bengaluru - 560067',
+      'State Name : Karnataka, Code : 29',
+      'Mob :+91 9980025433',
+      'Tax Invoice',
+      'Bill No : 95794',
+      'Time : 19:46 hrs',
+      'Date : 3-11-2026',
+      'User : a',
+      'SI Description HSN/SAC Qty Rate Amount',
+      '1 Rice 2.00 110.00 220.00',
+      '2 Atta 10.00 40.00 400.00',
+      '3 Ghee 1 160.00 160.00',
+      '4 Curd 2 34.00 68.00',
+      '5 Groundnut 1.00 175.00 175.00',
+      '1023.00',
+      'Total ₹ 1023.00',
+      'Cash : 1023.00',
+      'Total Paid 1023.00',
+      'Thank you Visit Again',
+    ];
+
+    final parsed = parseReceiptLines(lines);
+    final byName = {for (final p in parsed) p.name.toLowerCase(): p};
+
+    expect(byName['rice']?.quantity, '2');
+    expect(byName['rice']?.price, 220.00);
+
+    expect(byName['atta']?.quantity, '10');
+    expect(byName['atta']?.price, 400.00);
+
+    expect(byName['ghee']?.quantity, '1');
+    expect(byName['ghee']?.price, 160.00);
+
+    expect(byName['curd']?.quantity, '2');
+    expect(byName['curd']?.price, 68.00);
+
+    expect(byName['groundnut']?.quantity, '1');
+    expect(byName['groundnut']?.price, 175.00);
+
+    for (final noisy in [
+      'bill no', 'date', 'user', 'time', 'tax invoice', 'total',
+      'cash', 'total paid',
+    ]) {
+      expect(byName.containsKey(noisy), isFalse, reason: '"$noisy" leaked through as an item');
+    }
+  });
 }
