@@ -40,7 +40,11 @@ class ReceiptAiClient {
           headers: const {'Content-Type': 'application/json'},
           body: jsonEncode({'type': 'parse_items', 'groupId': groupId, 'rawLines': rawLines}),
         )
-        .timeout(const Duration(seconds: 25));
+        // A long receipt (20+ items) asks the model to extract and return a
+        // much bigger structured JSON response than a short chat answer
+        // does — 25s (fine for Ask AI) was cutting these off mid-request on
+        // just the kind of bill this feature exists for.
+        .timeout(const Duration(seconds: 55));
     if (res.statusCode == 402) {
       final body = jsonDecode(res.body) as Map<String, dynamic>;
       throw AiAccessException(body['error'] as String? ?? 'ai_access_required');

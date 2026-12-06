@@ -11,6 +11,7 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import 'package:image_picker/image_picker.dart';
 import 'package:pdfx/pdfx.dart' as pdfx;
 
+import '../../ai/ai_access_exception.dart';
 import '../../ai/receipt_ai_client.dart';
 import '../../app.dart';
 import '../../auth/auth_providers.dart';
@@ -67,6 +68,13 @@ class _ScanReceiptScreenState extends ConsumerState<ScanReceiptScreen> {
   // screen so "nothing found" is diagnosable (no text detected at all vs.
   // text detected but filtered out) instead of a silent dead end.
   List<String> _lastRawLines = [];
+  // Set when the AI parser was configured but didn't actually run (it
+  // errored, or came back with nothing) and the basic local parser took
+  // over instead — shown on the review screen so a household with a BYOK
+  // key or subscription can tell "AI parsed this" from "AI quietly failed
+  // and a dumber fallback did", rather than wrongly assuming the AI tried
+  // its best and just does poorly on messy receipts.
+  String? _aiFallbackReason;
 
   Future<List<String>> _ocrImageFile(TextRecognizer recognizer, String path) async {
     final recognized = await recognizer.processImage(InputImage.fromFilePath(path));
@@ -267,6 +275,7 @@ class _ScanReceiptScreenState extends ConsumerState<ScanReceiptScreen> {
   /// isn't configured or the request fails, so scanning still works
   /// without it.
   Future<List<ParsedLine>> _parseLines(List<String> rawLines) async {
+    _aiFallbackReason = null;
     final aiClient = ReceiptAiClient();
     if (aiClient.isConfigured) {
       try {
@@ -284,8 +293,11 @@ class _ScanReceiptScreenState extends ConsumerState<ScanReceiptScreen> {
               )
               .toList();
         }
-      } catch (_) {
-        // Fall through to the local parser below.
+        _aiFallbackReason = "AI found no items in this scan — showing the basic parser's results instead.";
+      } on AiAccessException catch (e) {
+        _aiFallbackReason = '${e.message} Showing the basic parser\'s results instead.';
+      } catch (e) {
+        _aiFallbackReason = "AI parsing failed ($e) — showing the basic parser's results instead.";
       }
     }
     return parseReceiptLines(rawLines);
@@ -354,6 +366,7 @@ class _ScanReceiptScreenState extends ConsumerState<ScanReceiptScreen> {
           ),
         _ScanStage.review => _ReviewBody(
             matches: _matches,
+            aiFallbackReason: _aiFallbackReason,
             selected: _selected,
             prices: _prices,
             saving: _saving,
@@ -550,6 +563,7 @@ class _EmptyBody extends StatelessWidget {
 class _ReviewBody extends StatelessWidget {
   const _ReviewBody({
     required this.matches,
+    required this.aiFallbackReason,
     required this.selected,
     required this.prices,
     required this.saving,
@@ -561,6 +575,7 @@ class _ReviewBody extends StatelessWidget {
   });
 
   final List<ScanMatch> matches;
+  final String? aiFallbackReason;
   final List<bool> selected;
   final List<double?> prices;
   final bool saving;
@@ -575,6 +590,29 @@ class _ReviewBody extends StatelessWidget {
     final selectedCount = selected.where((s) => s).length;
     return Column(
       children: [
+        if (aiFallbackReason != null)
+          Container(
+            margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: ourShelfWarning.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: ourShelfWarning.withValues(alpha: 0.3)),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.info_outline, size: 16, color: ourShelfWarning),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    aiFallbackReason!,
+                    style: TextStyle(fontSize: 12, color: ourShelfTextPrimary),
+                  ),
+                ),
+              ],
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
           child: Align(

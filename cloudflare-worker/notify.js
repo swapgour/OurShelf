@@ -417,8 +417,13 @@ async function resolveAiAccess(env, token, groupId) {
     if (!apiKey) throw new AiAccessError('byok_key_invalid');
 
     if (aiConfig.provider === 'groq') {
-      const models = await listGroqModels(apiKey);
-      const model = pickBestModel(models);
+      // The model was already picked and validated when the key was
+      // saved (handleSaveByokKey) — reuse it instead of re-listing Groq's
+      // models on every single Ask AI/scan request, which was adding a
+      // whole extra round-trip of latency to each one. Only a household
+      // whose key was saved before this field existed falls back to a
+      // fresh live pick.
+      const model = aiConfig.model || pickBestModel(await listGroqModels(apiKey));
       if (!model) throw new AiAccessError('byok_key_invalid');
       return { baseUrl: 'https://api.groq.com/openai/v1', apiKey, model, source: 'byok' };
     }
@@ -559,11 +564,13 @@ async function handleSaveByokKey(request, env, payload) {
     return jsonError('invalid_provider', 400);
   }
 
+  let bestModelForCache = null;
   try {
     if (provider === 'groq') {
       const models = await listGroqModels(apiKey);
       const bestModel = pickBestModel(models);
       if (!bestModel) throw new Error('no usable models for this key');
+      bestModelForCache = bestModel;
       // Listing models only needs a valid key — it doesn't prove the
       // model Ask AI will actually route to is invokable with it (that's
       // exactly how a key could pass this check yet fail the first real
@@ -596,7 +603,9 @@ async function handleSaveByokKey(request, env, payload) {
   await firestorePatch(env, token, `groups/${groupId}`, {
     aiConfig: {
       provider,
-      model: provider === 'openai' ? model || 'gpt-4o-mini' : null,
+      // Cache the picked model (already validated above) so resolveAiAccess
+      // can reuse it on every future request instead of re-discovering it.
+      model: provider === 'openai' ? model || 'gpt-4o-mini' : bestModelForCache,
       configuredByUid: uid || null,
       configuredAt: new Date(),
     },
