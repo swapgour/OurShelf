@@ -179,9 +179,15 @@ bool _startsWithStopWord(String lower) {
 String _formatQty(String raw) {
   final value = double.tryParse(raw);
   if (value == null) return raw;
-  return value == value.roundToDouble()
-      ? value.toStringAsFixed(0)
-      : value.toStringAsFixed(2);
+  if (value == value.roundToDouble()) return value.toStringAsFixed(0);
+  // Weighed items (dry fruits, rice, spices) are commonly billed to 3
+  // decimal places (e.g. 0.210kg, 5.025kg) — fixing this at 2 silently
+  // rounded away real purchased weight (5.025 -> "5.03"). Keep up to 3,
+  // trimming only the trailing zeros so "0.210" still reads as "0.21".
+  return value
+      .toStringAsFixed(3)
+      .replaceFirst(RegExp(r'0+$'), '')
+      .replaceFirst(RegExp(r'\.$'), '');
 }
 
 /// Turns the raw OCR text lines from a photo into candidate purchased
