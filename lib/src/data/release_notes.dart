@@ -15,6 +15,8 @@ const releaseNotes = [
     version: '1.2.0',
     date: 'Nov 2026',
     lines: [
+      'Fixed: scanning a bill where a long product name and its Qty/MRP/Rate/Amt columns print on separate lines (common on narrow thermal-printer receipts) now correctly reads the quantity and actual amount instead of losing them',
+      'Fixed: a scanned item name starting with "Cash..." (e.g. Cashew), "Card..." (e.g. Cardamom) or containing a model code ending in digits (e.g. "RS2") no longer gets mistaken for a boilerplate line or a price',
       'Fixed: adding an item from the shopping list\'s + button, a catalogue chip or a frequent item now shows a confirmation that it was added instead of silently doing nothing',
       'Fixed: tapping a stock level (Low, Half, Full, Empty) on a Pantry item now updates right away instead of looking like nothing happened',
       'Added: Subscription & AI — subscribe (₹99/mo or ₹999/yr) to unlock Ask AI, AI-powered receipt scanning and Pantry PDF export for your whole household, or bring your own free Groq/OpenAI key instead and never pay',

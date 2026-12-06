@@ -496,6 +496,16 @@ const PARSE_ITEMS_SYSTEM_PROMPT =
   'currency symbol), or null if not shown. If both an original and a ' +
   'discounted/"you pay" price are shown for the same item, use the ' +
   'discounted one.\n' +
+  '- Many Indian retail bills print a row per item as 4 numbers — Qty, ' +
+  'MRP, Rate, Amt — often on their own line directly below a long item ' +
+  "name that didn't fit next to them (e.g. \"CASHEW-W240\" then, on the " +
+  'next line, "0.210 1720.0 1375.0 288.75"). There: quantity is the ' +
+  '1st number (0.210), and price is the LAST number (288.75, the line\'s ' +
+  'total amount) — never the MRP (2nd number) or the per-unit Rate (3rd ' +
+  'number), and the two middle numbers are not the price even though ' +
+  'they look like one. When a row has only 3 numbers (Qty, Rate, ' +
+  'Amount), the same rule applies: quantity is the 1st, price is the ' +
+  'last.\n' +
   '- Skip delivery charges, discounts shown as their own line, taxes, ' +
   'totals, addresses, dates, order/shipment IDs, payment info, and any ' +
   'other non-item text.\n' +

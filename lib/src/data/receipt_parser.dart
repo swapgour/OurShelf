@@ -52,6 +52,9 @@ const _stopWords = <String>{
   'cashier',
   'qty',
   'quantity',
+  'mrp',
+  'rate',
+  'amt',
   'amount',
   'items',
   'payment',
@@ -66,6 +69,7 @@ const _stopWords = <String>{
   'table no',
   'order no',
   'user',
+  'name',
   'sl ',
   'sl.',
   'hsn',
@@ -108,6 +112,8 @@ const _stopWords = <String>{
 final _noisePhrases = RegExp(
   r'visit again|thank you|tax invoice|hsn\s*/?\s*sac|state name|'
   r'gstin|fssai|bill no|total paid|sub\s*total|grand\s*total|'
+  r'net amount|tot\s*qty|tot\s*items?|mrp\s*total|you\s*have\s*saved|'
+  r'sales\s*bill|order\s*through\s*whatsapp|item\s*name|'
   r'\b(post|road|nagar|layout|hobli|cross|colony|district|taluk)\b',
   caseSensitive: false,
 );
@@ -138,10 +144,37 @@ final _tabularRow = RegExp(
 // — captures the count as a quantity instead of discarding it as a marker.
 final _leadingQty = RegExp(r'^[\s\-\*••\[\]✓✔]*(\d{1,3}(?:\.\d{1,2})?)\s*[xX]?\s+(?=[A-Za-z])');
 final _leadingMarker = RegExp(r'^[\s\-\*••\[\]xX✓✔]*(\d+[\.\)])?[\s\-\*••\[\]xX✓✔]*');
+// Requires whitespace (or start-of-string) right before the number, so a
+// product code/model number glued straight onto the name — "Cashew-W240" —
+// is never mistaken for a trailing price; a real price column is always
+// visually separated from the name by at least a space. The bare "rs"
+// currency marker specifically requires a following space (unlike "rs."
+// or "₹", which may directly touch the digits) so it can't swallow a
+// product code like "Homelites RS2" as if "RS" meant rupees.
 final _trailingPrice = RegExp(
-  r'(?:₹|rs\.?|inr)?\s*([0-9]+(?:[.,][0-9]{1,2})?)\s*$',
+  r'(?:^|\s)(?:₹\s*|rs\.\s*|rs\s+|inr\s*)?([0-9]+(?:[.,][0-9]{1,2})?)\s*$',
   caseSensitive: false,
 );
+// A standalone row of 3-4 whitespace-separated numbers and nothing else —
+// how many thermal-printer bills lay out "Qty  MRP  Rate  Amt" (or just
+// "Qty  Rate  Amt") for an item whose name was too long to share the line,
+// printing the name alone on the row above instead. See the merge step in
+// [parseReceiptLines].
+final _numbersRow = RegExp(r'^[\d,]+(?:\.\d{1,3})?(?:\s+[\d,]+(?:\.\d{1,3})?){2,3}$');
+
+// Matching stopwords with plain `startsWith` would also catch "Cashew"
+// (starts with "cash") or "Cardamom" (starts with "card") — both common
+// grocery items, not the payment-method lines those stopwords target. A
+// stopword only counts as a real match when nothing but more of the same
+// word follows it: end of string, or a non-letter character.
+bool _startsWithStopWord(String lower) {
+  for (final word in _stopWords) {
+    if (!lower.startsWith(word)) continue;
+    if (word.length >= lower.length) return true;
+    if (!RegExp(r'[a-z]').hasMatch(lower[word.length])) return true;
+  }
+  return false;
+}
 
 String _formatQty(String raw) {
   final value = double.tryParse(raw);
@@ -157,8 +190,11 @@ String _formatQty(String raw) {
 /// totals) and list markers/checkboxes.
 List<ParsedLine> parseReceiptLines(List<String> rawLines) {
   final results = <ParsedLine>[];
-  for (final raw in rawLines) {
+  var i = 0;
+  while (i < rawLines.length) {
+    final raw = rawLines[i];
     final trimmed = raw.trim();
+    i++;
     if (trimmed.isEmpty) continue;
     if (_phoneNumber.hasMatch(trimmed)) continue;
     if (_pinCode.hasMatch(trimmed)) continue;
@@ -169,7 +205,7 @@ List<ParsedLine> parseReceiptLines(List<String> rawLines) {
     if (tabular != null) {
       final name = tabular.group(2)!.trim();
       final lowerName = name.toLowerCase();
-      if (name.length >= 2 && !_stopWords.any(lowerName.startsWith)) {
+      if (name.length >= 2 && !_startsWithStopWord(lowerName)) {
         final amount = double.tryParse(tabular.group(5)!.replaceAll(',', ''));
         results.add(
           ParsedLine(
@@ -183,6 +219,11 @@ List<ParsedLine> parseReceiptLines(List<String> rawLines) {
       continue;
     }
 
+    // A standalone numbers row with nothing above it to attach to here
+    // (the attach attempt below always consumes a following one) — a
+    // leftover totals/footer row rather than an item.
+    if (_numbersRow.hasMatch(trimmed)) continue;
+
     String? quantity;
     var rest = trimmed;
     final qtyMatch = _leadingQty.firstMatch(trimmed);
@@ -195,7 +236,7 @@ List<ParsedLine> parseReceiptLines(List<String> rawLines) {
     if (withoutMarker.isEmpty) continue;
 
     final lower = withoutMarker.toLowerCase();
-    if (_stopWords.any(lower.startsWith)) continue;
+    if (_startsWithStopWord(lower)) continue;
     // Pure number line (e.g. a lone total/date) — not an item.
     if (RegExp(r'^[\d\s.,:/-]+$').hasMatch(withoutMarker)) continue;
 
@@ -216,6 +257,30 @@ List<ParsedLine> parseReceiptLines(List<String> rawLines) {
     }
     name = name.replaceAll(RegExp(r'[\-:.,]+$'), '').trim();
     if (name.length < 2) continue;
+
+    // This line is just the product name with no price/quantity of its
+    // own — on many thermal-printer bills that's because a long name
+    // didn't fit next to its Qty/MRP/Rate/Amt columns, which print on
+    // their own row directly below instead. Pull them from there: the
+    // first number is the quantity, the last is the line's actual amount
+    // (never the MRP or per-unit rate in between, when present).
+    if (price == null && quantity == null && i < rawLines.length) {
+      final nextTrimmed = rawLines[i].trim();
+      if (_numbersRow.hasMatch(nextTrimmed)) {
+        final tokens = nextTrimmed.split(RegExp(r'\s+'));
+        final amount = double.tryParse(tokens.last.replaceAll(',', ''));
+        results.add(
+          ParsedLine(
+            rawText: '$raw ${rawLines[i]}',
+            name: name,
+            price: amount != null && amount > 0 ? amount : null,
+            quantity: _formatQty(tokens.first.replaceAll(',', '')),
+          ),
+        );
+        i++; // consume the numbers row too
+        continue;
+      }
+    }
 
     results.add(ParsedLine(rawText: raw, name: name, price: price, quantity: quantity));
   }
