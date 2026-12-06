@@ -15,6 +15,7 @@ const releaseNotes = [
     version: '1.2.0',
     date: 'Nov 2026',
     lines: [
+      'Fixed: AI receipt scanning no longer loses an item\'s price (or the whole scan, falling back silently) when the AI returns it as a quoted number instead of a plain one',
       'Fixed: scanning a weighed item billed to 3 decimal places (e.g. 5.025kg of rice, 0.210kg of dry fruit) no longer rounds the quantity to 2 decimals',
       'Added: on the scan review screen, a new icon in the top bar shows exactly what OCR read from the photo — useful for reporting a scan that found the wrong items or missed some',
       'Fixed: scanning a long receipt with AI access configured no longer silently falls back to the basic parser without saying so — if that happens, the review screen now explains why (and the fallback itself should now be much rarer, since AI scanning was timing out early on bigger receipts and re-checking your saved key\'s model on every single scan)',

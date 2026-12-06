@@ -27,6 +27,24 @@ class ReceiptAiClient {
 
   bool get isConfigured => !kNotifyWorkerUrl.contains('REPLACE-ME');
 
+  // The model is told "price: a plain number" and "quantity: a string", but
+  // JSON-mode LLM output doesn't always honor that strictly (a price can
+  // come back quoted as "170.00", or a quantity unquoted as 0.21) — a bare
+  // `as num?`/`as String?` cast would throw on a mismatch and silently lose
+  // every item on the whole scan to the local-parser fallback, rather than
+  // just coercing the one value that's shaped slightly differently.
+  static double? _asDouble(dynamic v) {
+    if (v is num) return v.toDouble();
+    if (v is String) return double.tryParse(v.replaceAll(',', '').trim());
+    return null;
+  }
+
+  static String? _asString(dynamic v) {
+    if (v is String) return v.trim();
+    if (v is num) return v.toString();
+    return null;
+  }
+
   Future<List<AiParsedItem>> parseItems({
     required String groupId,
     required List<String> rawLines,
@@ -57,10 +75,10 @@ class ReceiptAiClient {
         .whereType<Map<String, dynamic>>()
         .map(
           (m) => AiParsedItem(
-            name: (m['name'] as String? ?? '').trim(),
-            quantity: (m['quantity'] as String?)?.trim(),
-            unit: (m['unit'] as String?)?.trim(),
-            price: (m['price'] as num?)?.toDouble(),
+            name: _asString(m['name']) ?? '',
+            quantity: _asString(m['quantity']),
+            unit: _asString(m['unit']),
+            price: _asDouble(m['price']),
           ),
         )
         .where((i) => i.name.isNotEmpty)
