@@ -348,6 +348,58 @@ class _ScanReceiptScreenState extends ConsumerState<ScanReceiptScreen> {
     }
   }
 
+  // Lets a household see exactly what OCR read for a scan that "worked" but
+  // found too few/wrong items — previously this raw text was only shown on
+  // the empty-state screen (zero matches), leaving a partial, wrong result
+  // with nothing to diagnose it from.
+  void _showRawTextSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.6,
+        builder: (ctx, scrollController) => Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'What OCR read from the photo',
+                      style: Theme.of(ctx).textTheme.titleMedium,
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.copy_outlined),
+                    tooltip: 'Copy',
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: _lastRawLines.join('\n')));
+                      ScaffoldMessenger.of(ctx).showSnackBar(
+                        const SnackBar(content: Text('Copied raw scan text')),
+                      );
+                    },
+                  ),
+                ],
+              ),
+              Expanded(
+                child: SingleChildScrollView(
+                  controller: scrollController,
+                  child: SelectableText(
+                    _lastRawLines.isEmpty ? '(nothing)' : _lastRawLines.join('\n'),
+                    style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -356,6 +408,14 @@ class _ScanReceiptScreenState extends ConsumerState<ScanReceiptScreen> {
         flexibleSpace: DecoratedBox(
           decoration: BoxDecoration(gradient: royalHeaderGradient),
         ),
+        actions: [
+          if (_stage == _ScanStage.review && _lastRawLines.isNotEmpty)
+            IconButton(
+              icon: const Icon(Icons.text_snippet_outlined),
+              tooltip: 'View raw scanned text',
+              onPressed: _showRawTextSheet,
+            ),
+        ],
       ),
       body: switch (_stage) {
         _ScanStage.pickImage => _PickImageBody(onPick: _pickAndScan, onPickPdf: _pickPdfAndScan),

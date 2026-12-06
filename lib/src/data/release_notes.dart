@@ -15,6 +15,7 @@ const releaseNotes = [
     version: '1.2.0',
     date: 'Nov 2026',
     lines: [
+      'Added: on the scan review screen, a new icon in the top bar shows exactly what OCR read from the photo — useful for reporting a scan that found the wrong items or missed some',
       'Fixed: scanning a long receipt with AI access configured no longer silently falls back to the basic parser without saying so — if that happens, the review screen now explains why (and the fallback itself should now be much rarer, since AI scanning was timing out early on bigger receipts and re-checking your saved key\'s model on every single scan)',
       'Changed: new app icon and in-app logo — a house with a grocery receipt, shopping basket and savings coin, replacing the pantry-jars mark everywhere (launcher icon, splash screen, Home header, Pantry PDF export)',
       'Fixed: scanning a bill where a long product name and its Qty/MRP/Rate/Amt columns print on separate lines (common on narrow thermal-printer receipts) now correctly reads the quantity and actual amount instead of losing them',
