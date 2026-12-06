@@ -711,6 +711,12 @@ class _PantryDetailSheet extends ConsumerStatefulWidget {
 
 class _PantryDetailSheetState extends ConsumerState<_PantryDetailSheet> {
   late final _unitController = TextEditingController(text: widget.item.unit);
+  // The sheet is given a snapshot of the item when it opens and doesn't
+  // watch a live stream, so without this the chips/progress bar would
+  // silently keep showing the level from before the tap — the write still
+  // reaches Firestore, but nothing on screen looks like it worked until
+  // the sheet is closed and reopened.
+  late StockLevel _level = widget.item.level;
 
   @override
   void dispose() {
@@ -826,15 +832,15 @@ class _PantryDetailSheetState extends ConsumerState<_PantryDetailSheet> {
               Text('Stock level', style: TextStyle(fontWeight: FontWeight.w600, color: ourShelfTextSecondary, fontSize: 12.5)),
               const SizedBox(height: 8),
               TweenAnimationBuilder<double>(
-                tween: Tween(begin: 0, end: _levelFraction(item.level)),
+                tween: Tween(begin: 0, end: _levelFraction(_level)),
                 duration: const Duration(milliseconds: 400),
                 builder: (context, v, _) => ClipRRect(
                   borderRadius: BorderRadius.circular(4),
                   child: LinearProgressIndicator(
                     value: v,
                     minHeight: 7,
-                    backgroundColor: _levelColor(item.level).withValues(alpha: 0.12),
-                    valueColor: AlwaysStoppedAnimation(_levelColor(item.level)),
+                    backgroundColor: _levelColor(_level).withValues(alpha: 0.12),
+                    valueColor: AlwaysStoppedAnimation(_levelColor(_level)),
                   ),
                 ),
               ),
@@ -842,7 +848,7 @@ class _PantryDetailSheetState extends ConsumerState<_PantryDetailSheet> {
               Wrap(
                 spacing: 6,
                 children: StockLevel.values.map((level) {
-                  final selected = level == item.level;
+                  final selected = level == _level;
                   final c = _levelColor(level);
                   return ChoiceChip(
                     label: Text(_levelLabel(level)),
@@ -859,6 +865,7 @@ class _PantryDetailSheetState extends ConsumerState<_PantryDetailSheet> {
                         : (_) {
                             final uid = ref.read(authStateProvider).value?.uid;
                             if (uid == null) return;
+                            setState(() => _level = level);
                             ref.read(pantryRepositoryProvider).setLevel(
                               groupId: widget.groupId,
                               itemId: item.id,

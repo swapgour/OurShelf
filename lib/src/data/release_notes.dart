@@ -15,6 +15,8 @@ const releaseNotes = [
     version: '1.2.0',
     date: 'Nov 2026',
     lines: [
+      'Fixed: adding an item from the shopping list\'s + button, a catalogue chip or a frequent item now shows a confirmation that it was added instead of silently doing nothing',
+      'Fixed: tapping a stock level (Low, Half, Full, Empty) on a Pantry item now updates right away instead of looking like nothing happened',
       'Added: Subscription & AI — subscribe (₹99/mo or ₹999/yr) to unlock Ask AI, AI-powered receipt scanning and Pantry PDF export for your whole household, or bring your own free Groq/OpenAI key instead and never pay',
       'Fixed: Dashboard now starts fresh at ₹0 each new month instead of mixing every past month\'s spending into the same pie chart and totals — browse earlier months with the new arrows at the top',
       'Changed: the shopping list\'s "Bought" section now only shows this month\'s purchases — tap the new "History" button to browse any past month\'s purchases by category, consolidated into a simple table (name, total quantity, total amount)',

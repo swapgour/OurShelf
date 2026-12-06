@@ -1275,17 +1275,6 @@ class _AddItemSheetState extends ConsumerState<_AddItemSheet> {
     );
     _nameController.clear();
     _qtyController.text = '1';
-
-    // Only offer to categorize when it actually landed in "Other" — a
-    // recognized product never shows this.
-    if (resolved.category == 'Other' && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Added "$name" under Other'),
-          action: SnackBarAction(label: 'Categorize', onPressed: () => _categorizeAfterAdd(name)),
-        ),
-      );
-    }
   }
 
   /// Optional, user-initiated follow-up from the "Categorize" SnackBar
@@ -1358,6 +1347,17 @@ class _AddItemSheetState extends ConsumerState<_AddItemSheet> {
       groupId: widget.groupId,
       actorName: addedByName,
       summary: 'Added $name to the list',
+    );
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(category == 'Other' ? 'Added "$name" under Other' : 'Added "$name" to the list'),
+        duration: const Duration(seconds: 2),
+        action: category == 'Other'
+            ? SnackBarAction(label: 'Categorize', onPressed: () => _categorizeAfterAdd(name))
+            : null,
+      ),
     );
   }
 
