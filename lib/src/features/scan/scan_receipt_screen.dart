@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:pdfx/pdfx.dart' as pdfx;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../ai/ai_access_exception.dart';
 import '../../ai/receipt_ai_client.dart';
@@ -23,6 +24,7 @@ import '../../data/stored_document.dart';
 import '../../data/purchase_commit.dart';
 import '../../data/receipt_parser.dart';
 import '../../widgets/motion.dart';
+import '../subscription/ai_access_screen.dart';
 
 enum _ScanStage { pickImage, reading, review, empty }
 
@@ -51,13 +53,39 @@ class _ScanReceiptScreenState extends ConsumerState<ScanReceiptScreen> {
   late _ScanStage _stage =
       widget.recoveredFile != null ? _ScanStage.reading : _ScanStage.pickImage;
 
+  static const _aiScanPrefKey = 'aiScanEnabled';
+
+  // Whether a picked photo is sent straight to a vision-capable ChatGPT
+  // model instead of on-device OCR — persisted per-device so the choice
+  // sticks across scans. Defaults to off: OCR is free and already the
+  // existing behavior, so AI scan is something a household opts into after
+  // hitting a bill OCR reads badly, not a silent cost/behavior change.
+  bool _aiScanEnabled = false;
+
   @override
   void initState() {
     super.initState();
+    _loadAiScanPreference();
     final recovered = widget.recoveredFile;
     if (recovered != null) {
+      // Lost-data recovery (Android killed the app mid-capture) always goes
+      // through the regular OCR path regardless of the toggle — it's a rare
+      // edge case and the preference may not even be loaded yet at this
+      // point, so keeping it simple and predictable here is the safer call.
       WidgetsBinding.instance.addPostFrameCallback((_) => _processPickedFile(recovered));
     }
+  }
+
+  Future<void> _loadAiScanPreference() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() => _aiScanEnabled = prefs.getBool(_aiScanPrefKey) ?? false);
+  }
+
+  Future<void> _setAiScanEnabled(bool value) async {
+    setState(() => _aiScanEnabled = value);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_aiScanPrefKey, value);
   }
 
   List<ScanMatch> _matches = [];
@@ -118,7 +146,11 @@ class _ScanReceiptScreenState extends ConsumerState<ScanReceiptScreen> {
     final picker = ImagePicker();
     final file = await picker.pickImage(source: source, imageQuality: 85);
     if (file == null) return;
-    await _processPickedFile(file);
+    if (_aiScanEnabled) {
+      await _aiScanImage(file);
+    } else {
+      await _processPickedFile(file);
+    }
   }
 
   /// OCRs and stores a picked (or recovered) photo. Shared by the normal
@@ -128,9 +160,13 @@ class _ScanReceiptScreenState extends ConsumerState<ScanReceiptScreen> {
   Future<void> _processPickedFile(XFile file) async {
     setState(() => _stage = _ScanStage.reading);
     unawaited(_storeOriginal(file.path, 'image/jpeg', file.name));
+    await _ocrAndShow(file.path);
+  }
+
+  Future<void> _ocrAndShow(String path) async {
     final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
     try {
-      final rawLines = await _ocrImageFile(recognizer, file.path);
+      final rawLines = await _ocrImageFile(recognizer, path);
       await _finishWithLines(rawLines);
     } catch (_) {
       if (!mounted) return;
@@ -141,6 +177,88 @@ class _ScanReceiptScreenState extends ConsumerState<ScanReceiptScreen> {
     } finally {
       await recognizer.close();
     }
+  }
+
+  /// "AI scan": sends the photo itself to a vision-capable ChatGPT model
+  /// instead of running on-device OCR at all — for a bill OCR tends to
+  /// mangle (angled, glare, very dense print), letting the model read it
+  /// directly is more reliable. Falls back to the regular OCR scan (with a
+  /// visible reason) on anything other than a hard access refusal, so
+  /// turning the toggle on never leaves a scan with no result at all.
+  Future<void> _aiScanImage(XFile file) async {
+    setState(() => _stage = _ScanStage.reading);
+    unawaited(_storeOriginal(file.path, 'image/jpeg', file.name));
+    _aiFallbackReason = null;
+    try {
+      final bytes = await File(file.path).readAsBytes();
+      final items = await ReceiptAiClient().parseItemsFromImage(
+        groupId: widget.groupId,
+        imageBytes: bytes,
+      );
+      if (items.isEmpty) {
+        _aiFallbackReason = "AI scan found no items in this photo — showing a basic OCR scan instead.";
+        await _ocrAndShow(file.path);
+        return;
+      }
+      final parsed = items
+          .map(
+            (i) => ParsedLine(
+              rawText: i.name,
+              name: i.name,
+              price: i.price,
+              quantity: i.quantity,
+              unit: i.unit,
+            ),
+          )
+          .toList();
+      await _showMatches(parsed, const []);
+    } on AiAccessException catch (e) {
+      if (!mounted) return;
+      if (e.requiresVisionAccess) {
+        final useOcrInstead = await _showVisionAccessDialog();
+        if (useOcrInstead ?? false) {
+          await _ocrAndShow(file.path);
+        } else if (mounted) {
+          setState(() => _stage = _ScanStage.pickImage);
+        }
+      } else {
+        _aiFallbackReason = '${e.message} Showing a basic OCR scan instead.';
+        await _ocrAndShow(file.path);
+      }
+    } catch (e) {
+      _aiFallbackReason = 'AI scan failed ($e) — showing a basic OCR scan instead.';
+      await _ocrAndShow(file.path);
+    }
+  }
+
+  Future<bool?> _showVisionAccessDialog() {
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('AI scan needs ChatGPT access'),
+        content: const Text(
+          "Reading a photo directly with ChatGPT needs a subscription or "
+          "your own OpenAI key — a Groq key or the free tier don't cover "
+          "this yet. Add one in Subscription & AI, or use the regular "
+          "OCR-based scan for this photo instead.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Use OCR instead'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              Navigator.of(ctx).pop(false);
+              await Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => AiAccessScreen(groupId: widget.groupId)),
+              );
+            },
+            child: const Text('Subscribe / Add key'),
+          ),
+        ],
+      ),
+    );
   }
 
   // A whole page rendered at a flat 3x multiplier works for a normal
@@ -305,6 +423,15 @@ class _ScanReceiptScreenState extends ConsumerState<ScanReceiptScreen> {
 
   Future<void> _finishWithLines(List<String> rawLines) async {
     final parsed = await _parseLines(rawLines);
+    await _showMatches(parsed, rawLines);
+  }
+
+  // Shared by the OCR path (_finishWithLines) and the AI-scan image path —
+  // whichever parser produced the lines, matching them against the current
+  // shopping list and showing the review screen works the same way.
+  // [rawLines] is only used for the "view raw scanned text" button on the
+  // review screen — empty for AI scan, which never ran OCR at all.
+  Future<void> _showMatches(List<ParsedLine> parsed, List<String> rawLines) async {
     final currentItems = ref.read(shoppingItemsProvider(widget.groupId)).value ?? [];
     final matches = matchScannedLines(lines: parsed, currentItems: currentItems);
 
@@ -418,7 +545,12 @@ class _ScanReceiptScreenState extends ConsumerState<ScanReceiptScreen> {
         ],
       ),
       body: switch (_stage) {
-        _ScanStage.pickImage => _PickImageBody(onPick: _pickAndScan, onPickPdf: _pickPdfAndScan),
+        _ScanStage.pickImage => _PickImageBody(
+            onPick: _pickAndScan,
+            onPickPdf: _pickPdfAndScan,
+            aiScanEnabled: _aiScanEnabled,
+            onAiScanChanged: _setAiScanEnabled,
+          ),
         _ScanStage.reading => const _ReadingBody(),
         _ScanStage.empty => _EmptyBody(
             rawLines: _lastRawLines,
@@ -466,10 +598,17 @@ class _ScanReceiptScreenState extends ConsumerState<ScanReceiptScreen> {
 }
 
 class _PickImageBody extends StatelessWidget {
-  const _PickImageBody({required this.onPick, required this.onPickPdf});
+  const _PickImageBody({
+    required this.onPick,
+    required this.onPickPdf,
+    required this.aiScanEnabled,
+    required this.onAiScanChanged,
+  });
 
   final void Function(ImageSource source) onPick;
   final VoidCallback onPickPdf;
+  final bool aiScanEnabled;
+  final ValueChanged<bool> onAiScanChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -508,7 +647,29 @@ class _PickImageBody extends StatelessWidget {
               textAlign: TextAlign.center,
               style: TextStyle(color: ourShelfTextSecondary),
             ),
-            const SizedBox(height: 28),
+            const SizedBox(height: 20),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: ourShelfCard,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: ourShelfBorder),
+              ),
+              child: SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                value: aiScanEnabled,
+                onChanged: onAiScanChanged,
+                title: const Text('AI scan', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                subtitle: Text(
+                  aiScanEnabled
+                      ? "ChatGPT reads the photo directly — needs a subscription or your own OpenAI key. Photos only, PDFs still use OCR."
+                      : "Reads the photo with on-device OCR, same as always. Turn on if a bill keeps scanning wrong.",
+                  style: TextStyle(fontSize: 12, color: ourShelfTextSecondary),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(

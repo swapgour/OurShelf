@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../data/image_compression.dart';
 import '../notifications/push_trigger.dart' show kNotifyWorkerUrl;
 import 'ai_access_exception.dart';
 
@@ -48,7 +50,35 @@ class ReceiptAiClient {
   Future<List<AiParsedItem>> parseItems({
     required String groupId,
     required List<String> rawLines,
+  }) {
+    return _postAndDecode({
+      'type': 'parse_items',
+      'groupId': groupId,
+      'rawLines': rawLines,
+    });
+  }
+
+  // "AI scan" mode: send the photo itself to a vision-capable ChatGPT
+  // model instead of relying on on-device OCR text — lets the model read
+  // items/quantities/amounts straight off the image, which on-device OCR
+  // can badly mangle on an angled or glare-heavy photo. Compressed first
+  // (same helper already used for document uploads) so the base64 payload
+  // stays reasonably small for both upload time and vision-token cost.
+  Future<List<AiParsedItem>> parseItemsFromImage({
+    required String groupId,
+    required Uint8List imageBytes,
+    String mimeType = 'image/jpeg',
   }) async {
+    final compressed = await compressImageIfNeeded(imageBytes, 2 * 1024 * 1024);
+    return _postAndDecode({
+      'type': 'parse_receipt_image',
+      'groupId': groupId,
+      'imageBase64': base64Encode(compressed),
+      'mimeType': mimeType,
+    });
+  }
+
+  Future<List<AiParsedItem>> _postAndDecode(Map<String, dynamic> body) async {
     if (!isConfigured) {
       throw StateError("Ask AI isn't set up yet — the backend URL is unconfigured.");
     }
@@ -56,16 +86,16 @@ class ReceiptAiClient {
         .post(
           Uri.parse(kNotifyWorkerUrl),
           headers: const {'Content-Type': 'application/json'},
-          body: jsonEncode({'type': 'parse_items', 'groupId': groupId, 'rawLines': rawLines}),
+          body: jsonEncode(body),
         )
-        // A long receipt (20+ items) asks the model to extract and return a
-        // much bigger structured JSON response than a short chat answer
-        // does — 25s (fine for Ask AI) was cutting these off mid-request on
-        // just the kind of bill this feature exists for.
+        // A long receipt (20+ items), or a photo for AI scan, asks the model
+        // to extract and return a much bigger structured JSON response than
+        // a short chat answer does — 25s (fine for Ask AI) was cutting these
+        // off mid-request on just the kind of bill this feature exists for.
         .timeout(const Duration(seconds: 55));
     if (res.statusCode == 402) {
-      final body = jsonDecode(res.body) as Map<String, dynamic>;
-      throw AiAccessException(body['error'] as String? ?? 'ai_access_required');
+      final errBody = jsonDecode(res.body) as Map<String, dynamic>;
+      throw AiAccessException(errBody['error'] as String? ?? 'ai_access_required');
     }
     if (res.statusCode != 200) {
       throw Exception('AI parsing failed (${res.statusCode}): ${res.body}');

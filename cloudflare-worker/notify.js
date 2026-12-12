@@ -339,11 +339,21 @@ const GUARDRAIL_SYSTEM_PROMPT =
 // OpenAI-compatible /chat/completions shape, so this single function
 // covers your Groq key, your OpenAI key, and any household's own
 // Groq/OpenAI key (BYOK), always wrapped in the same guardrail prompt.
-async function callChatModel({ baseUrl, apiKey, model, systemPrompt, question, history, jsonMode }) {
+async function callChatModel({ baseUrl, apiKey, model, systemPrompt, question, history, jsonMode, imageDataUrl }) {
+  // A vision request's user turn is a content-parts array (text + image)
+  // instead of a plain string — everything else about the call is
+  // identical, so this stays the one shared call path rather than a
+  // separate vision-only function.
+  const userContent = imageDataUrl
+    ? [
+        { type: 'text', text: question },
+        { type: 'image_url', image_url: { url: imageDataUrl } },
+      ]
+    : question;
   const messages = [
     { role: 'system', content: systemPrompt },
     ...(Array.isArray(history) ? history : []),
-    { role: 'user', content: question },
+    { role: 'user', content: userContent },
   ];
   const res = await fetch(`${baseUrl}/chat/completions`, {
     method: 'POST',
@@ -452,6 +462,40 @@ async function resolveAiAccess(env, token, groupId) {
   return { baseUrl: 'https://api.groq.com/openai/v1', apiKey: env.GROQ_API_KEY, model, source: 'free_quota' };
 }
 
+// Decides which key answers an image-based ("AI scan") receipt-photo
+// request. Unlike resolveAiAccess, this is deliberately OpenAI-only — a
+// Groq BYOK key or the shared free quota (also Groq) don't apply here, so
+// a household with only those sees 'vision_access_required' and the
+// Flutter client offers to use the regular OCR-based scanner instead.
+async function resolveVisionAiAccess(env, token, groupId) {
+  const groupDoc = await firestoreGet(env, token, `groups/${groupId}`);
+  const group = groupDoc ? docToPlain(groupDoc) : {};
+
+  if (isActiveSubscription(group.subscription)) {
+    return {
+      baseUrl: 'https://api.openai.com/v1',
+      apiKey: env.OPENAI_API_KEY,
+      model: 'gpt-4o-mini',
+      source: 'subscription',
+    };
+  }
+
+  const aiConfig = group.aiConfig || {};
+  if (aiConfig.provider === 'openai') {
+    const secretDoc = await firestoreGet(env, token, `groups/${groupId}/secrets/byok`);
+    const apiKey = secretDoc ? docToPlain(secretDoc).apiKey : null;
+    if (!apiKey) throw new AiAccessError('byok_key_invalid');
+    return {
+      baseUrl: 'https://api.openai.com/v1',
+      apiKey,
+      model: aiConfig.model || 'gpt-4o-mini',
+      source: 'byok',
+    };
+  }
+
+  throw new AiAccessError('vision_access_required');
+}
+
 async function handleAsk(request, env, payload) {
   const { groupId, question, history } = payload;
   if (!groupId || !question) return new Response('missing fields', { status: 400 });
@@ -537,6 +581,78 @@ async function handleParseItems(request, env, payload) {
       question: rawLines.join('\n'),
       history: [],
       jsonMode: true,
+    });
+    let items = [];
+    try {
+      const parsed = JSON.parse(content);
+      items = Array.isArray(parsed.items) ? parsed.items : [];
+    } catch {
+      items = [];
+    }
+    return jsonResponse({ items });
+  } catch (err) {
+    if (access.source === 'byok') return jsonError(classifyByokFailure(err), 402);
+    throw err;
+  }
+}
+
+// "AI scan" mode: instead of handing the model on-device OCR's text (which
+// can mangle a messy or angled photo badly enough that whole rows go
+// missing or garbled before the model ever sees them), the photo itself is
+// sent to a vision-capable ChatGPT model, which reads it directly — same
+// JSON item contract as PARSE_ITEMS_SYSTEM_PROMPT, same Qty/MRP/Rate/Amt
+// column guidance, just reading an image instead of OCR text.
+const PARSE_RECEIPT_IMAGE_SYSTEM_PROMPT =
+  'You are reading a photographed or scanned grocery receipt/bill image. ' +
+  'Extract ONLY the actual purchased items — ignore the store name, ' +
+  'address, date, payment info, delivery charges, taxes and totals.\n\n' +
+  'Return ONLY a JSON object of this exact shape, nothing else:\n' +
+  '{"items": [{"name": "string", "quantity": "string or null", "unit": "string or null", "price": number or null}]}\n\n' +
+  'Rules:\n' +
+  '- name: the product name as printed, cleaned up (fix an obvious OCR-' +
+  "like misread, merge a name that wraps across two lines into one).\n" +
+  '- quantity: just the number, as a string (e.g. "1", "2.5", "0.210"), ' +
+  'or null if not shown.\n' +
+  '- unit: e.g. "kg", "g", "ml", "L", "pack", "pc", "dozen" — or null if ' +
+  'not shown.\n' +
+  "- price: the item's final/actual price paid, as a plain number (no " +
+  'currency symbol), or null if not shown. If both an original and a ' +
+  'discounted/"you pay" price are shown for the same item, use the ' +
+  'discounted one.\n' +
+  '- Many Indian retail bills print a row per item as 4 numbers — Qty, ' +
+  'MRP, Rate, Amt — often directly below a long item name that didn\'t ' +
+  'fit next to them. There: quantity is the 1st number, and price is the ' +
+  'LAST number (the line\'s total amount) — never the MRP (2nd number) or ' +
+  'the per-unit Rate (3rd number). When a row has only 3 numbers (Qty, ' +
+  'Rate, Amount), the same rule applies: quantity is the 1st, price is ' +
+  'the last.\n' +
+  '- Read every row in the image, even if the photo is angled, has glare, ' +
+  'or the receipt is long — do not stop partway through.\n' +
+  '- Never invent an item that is not actually visible in the image.';
+
+async function handleParseReceiptImage(request, env, payload) {
+  const { groupId, imageBase64, mimeType } = payload;
+  if (!groupId || !imageBase64) {
+    return new Response('missing fields', { status: 400 });
+  }
+
+  const token = await getAccessToken(env);
+  let access;
+  try {
+    access = await resolveVisionAiAccess(env, token, groupId);
+  } catch (err) {
+    return jsonError(err.code || 'vision_access_required', 402);
+  }
+
+  const imageDataUrl = `data:${mimeType || 'image/jpeg'};base64,${imageBase64}`;
+  try {
+    const content = await callChatModel({
+      ...access,
+      systemPrompt: PARSE_RECEIPT_IMAGE_SYSTEM_PROMPT,
+      question: 'Extract every purchased item from this receipt photo.',
+      history: [],
+      jsonMode: true,
+      imageDataUrl,
     });
     let items = [];
     try {
@@ -681,6 +797,7 @@ export default {
     try {
       if (payload.type === 'ask') return await handleAsk(request, env, payload);
       if (payload.type === 'parse_items') return await handleParseItems(request, env, payload);
+      if (payload.type === 'parse_receipt_image') return await handleParseReceiptImage(request, env, payload);
       if (payload.type === 'save_byok_key') return await handleSaveByokKey(request, env, payload);
       if (payload.type === 'verify_purchase') return await handleVerifyPurchase(request, env, payload);
       return await handleNotify(request, env, payload);

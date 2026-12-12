@@ -1,8 +1,12 @@
 /// Thrown by [AskAiClient]/[ReceiptAiClient] when the Worker's
-/// `resolveAiAccess` refuses the request, or the household's own BYOK key
-/// failed on the actual model call. [code] is one of:
+/// `resolveAiAccess`/`resolveVisionAiAccess` refuses the request, or the
+/// household's own BYOK key failed on the actual model call. [code] is one
+/// of:
 /// - `ai_access_required`: no subscription, no BYOK key, free monthly
 ///   quota used up — show the combined subscribe/BYOK screen.
+/// - `vision_access_required`: image-based "AI scan" specifically needs a
+///   subscription or an OpenAI BYOK key — a Groq-only BYOK key or the free
+///   quota (both Groq) don't apply here, unlike the text-based paths.
 /// - `byok_key_invalid`: the saved key itself is wrong/revoked (the
 ///   provider returned 401/403) — the household needs to fix it.
 /// - `byok_rate_limited`: the key works, but hit the provider's rate
@@ -15,6 +19,7 @@ class AiAccessException implements Exception {
   final String code;
 
   bool get requiresAccess => code == 'ai_access_required';
+  bool get requiresVisionAccess => code == 'vision_access_required';
   bool get byokKeyInvalid => code == 'byok_key_invalid';
   bool get byokRateLimited => code == 'byok_rate_limited';
   bool get byokTemporaryError => code == 'byok_temporary_error';
@@ -29,6 +34,8 @@ class AiAccessException implements Exception {
       "Your AI key just hit its provider's rate limit — try again in a minute.",
     'byok_temporary_error' =>
       "Couldn't reach your AI provider right now — this usually clears up on its own, try again shortly.",
+    'vision_access_required' =>
+      "AI scan needs a subscription or your own OpenAI key — a Groq key or the free tier don't cover reading photos directly yet.",
     _ => "AI isn't unlocked for this household yet.",
   };
 
