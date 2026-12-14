@@ -21,7 +21,14 @@ if (hasReleaseSigning) {
 android {
     namespace = "com.ourshelf.ourshelf"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    // Pinned to the highest NDK version actually installed on this machine
+    // (several plugins — pdfx, share_plus, jni_flutter, etc. — require
+    // 28.2.13676358 specifically) — flutter.ndkVersion resolves to a
+    // version that isn't installed, which the plain APK build tolerates
+    // but `bundleRelease` doesn't: it fails at "strip debug symbols from
+    // native libraries" because that exact NDK folder doesn't exist to
+    // find the strip tool in.
+    ndkVersion = "28.2.13676358"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
